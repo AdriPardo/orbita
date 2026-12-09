@@ -39,18 +39,24 @@ int land(Round round, [int times = 1]) {
   return landed;
 }
 
-/// Jumps into empty space [times] times, losing a life each time.
+/// Jumps into empty space [times] times, losing a life each time. A jump
+/// that lands after all (a drifting planet can wander into the line) is
+/// simply tried again.
 void miss(Round round, [int times = 1]) {
   for (var i = 0; i < times && !round.isGameOver; i++) {
     final int lives = round.lives;
     var guard = 0;
-    // Let the shield from the previous loss run out first.
-    while ((round.aim() != null || round.shielded) && guard++ < 20000) {
-      round.tick(_dt);
-    }
-    round.jump();
-    guard = 0;
-    while (round.lives == lives && guard++ < 20000) {
+    while (round.lives == lives && !round.isGameOver && guard++ < 60000) {
+      if (round.isPaused) {
+        round.resume();
+      }
+      final bool ready = !round.ship.flying &&
+          !round.frozen &&
+          !round.shielded &&
+          round.aim() == null;
+      if (ready) {
+        round.jump();
+      }
       round.tick(_dt);
     }
   }

@@ -880,7 +880,7 @@ class _CountdownView extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox.expand(
       child: ColoredBox(
-        color: const Color(0x660B1028),
+        color: const Color(0x6604051A),
         child: Center(
           child: TweenAnimationBuilder<double>(
             key: ValueKey<int>(value),

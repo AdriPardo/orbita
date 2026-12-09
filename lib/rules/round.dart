@@ -703,12 +703,11 @@ class Round {
 
   void _moveCamera(double dt) {
     final Planet? p = home;
-    if (p == null) {
-      return;
-    }
-    final double target = p.y - 0.36;
+    // Follow the planet the ship circles, and a ship flying high, so it
+    // never leaves the top of a phone-sized view.
+    final double target = p != null ? p.y - 0.36 : ship.y - 1.6;
     if (target > cameraY) {
-      cameraY += (target - cameraY) * min(1, dt * 2.6);
+      cameraY += (target - cameraY) * min(1, dt * (p != null ? 2.6 : 4));
     }
   }
 

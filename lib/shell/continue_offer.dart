@@ -78,7 +78,7 @@ class _ContinueOfferState extends State<ContinueOffer>
     return BackdropFilter(
       filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
       child: Material(
-        color: const Color(0xCC0B1028),
+        color: const Color(0xCC04051A),
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
