@@ -2,10 +2,11 @@ import 'package:flame/game.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orbita/game/orbita_playfield.dart';
-import 'package:orbita/rules/object_color.dart';
 import 'package:orbita/rules/round_snapshot.dart';
 import 'package:orbita/shell/play_hud.dart';
 import 'package:orbita/shell/orbita_app.dart';
+
+import 'support/driver.dart';
 
 void main() {
   Future<void> usePortraitSurface(WidgetTester tester) async {
@@ -70,12 +71,12 @@ void main() {
       expect(find.text('Play'), findsOneWidget);
 
       await openRoute(tester, 'Achievements');
-      expect(find.text('Sorting machine'), findsOneWidget);
+      expect(find.text('Space hopper'), findsOneWidget);
       await tester.tap(find.text('Round challenges'));
       await tester.pumpAndSettle();
       expect(find.text('Reach 2000 points'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Reach a combo of 100'),
+        find.text('Reach a combo of 60'),
         400,
         scrollable: find
             .descendant(
@@ -84,9 +85,9 @@ void main() {
             )
             .first,
       );
-      expect(find.text('Reach a combo of 100'), findsOneWidget);
+      expect(find.text('Reach a combo of 60'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Sort 100 objects in one round'),
+        find.text('Land on 40 planets in one round'),
         400,
         scrollable: find
             .descendant(
@@ -95,7 +96,7 @@ void main() {
             )
             .first,
       );
-      expect(find.text('Sort 100 objects in one round'), findsOneWidget);
+      expect(find.text('Land on 40 planets in one round'), findsOneWidget);
       await goBack(tester);
 
       await openRoute(tester, 'Shop');
@@ -109,7 +110,7 @@ void main() {
       await goBack(tester);
 
       await openRoute(tester, 'Looks');
-      expect(find.text('Ink'), findsOneWidget);
+      expect(find.text('Deep space'), findsOneWidget);
       expect(find.text('Selected'), findsWidgets);
       await goBack(tester);
 
@@ -131,7 +132,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       // First round: the tutorial notice shows and can be dismissed.
-      expect(find.textContaining('glowing object'), findsOneWidget);
+      expect(find.textContaining('Tap anywhere to jump'), findsOneWidget);
       expect(find.text('Best 0'), findsOneWidget);
       final OrbitaPlayfield game = tester
           .widget<GameWidget<OrbitaPlayfield>>(
@@ -139,17 +140,17 @@ void main() {
           )
           .game!;
       expect(game.guide, isTrue);
-      expect(game.round.lead?.color, ObjectColor.red);
+      expect(game.round.ship.flying, isFalse);
 
       await tester.tap(find.text('Got it'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.textContaining('glowing object'), findsNothing);
+      expect(find.textContaining('Tap anywhere to jump'), findsNothing);
 
       await tester.tap(find.bySemanticsLabel('Pause'));
       await tester.pump();
       expect(find.text('Resume'), findsOneWidget);
-      expect(find.text('The belt is frozen.'), findsOneWidget);
+      expect(find.text('The sky stands still.'), findsOneWidget);
 
       await tester.tap(find.text('Resume'));
       await tester.pump();
@@ -174,15 +175,9 @@ void main() {
           find.byType(GameWidget<OrbitaPlayfield>),
         )
         .game!;
-    game.round.objects.clear();
-    for (var i = 0; i < 6; i++) {
-      game.round.spawn(color: ObjectColor.blue, position: 0.3);
-      game.pressContainer(100 + i, ObjectColor.blue);
-    }
-    for (var i = 0; i < 3; i++) {
-      game.round.spawn(color: ObjectColor.red, position: 0.3);
-      game.pressContainer(200 + i, ObjectColor.blue);
-    }
+    land(game.round, 6);
+    miss(game.round, 3);
+    game.syncHud();
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));
 

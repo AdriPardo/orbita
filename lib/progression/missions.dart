@@ -69,26 +69,22 @@ class MissionDefinition {
 const List<List<MissionDefinition>> missionTiers = <List<MissionDefinition>>[
   <MissionDefinition>[
     MissionDefinition(kind: MissionKind.playRounds, target: 3, rewardCoins: 20),
-    MissionDefinition(
-      kind: MissionKind.sortTotal,
-      target: 150,
-      rewardCoins: 20,
-    ),
+    MissionDefinition(kind: MissionKind.sortTotal, target: 80, rewardCoins: 20),
     MissionDefinition(
       kind: MissionKind.sortColorTotal,
-      target: 40,
+      target: 15,
       rewardCoins: 20,
       color: ObjectColor.red,
     ),
     MissionDefinition(
       kind: MissionKind.sortColorTotal,
-      target: 40,
+      target: 15,
       rewardCoins: 20,
       color: ObjectColor.blue,
     ),
     MissionDefinition(
       kind: MissionKind.sortColorTotal,
-      target: 40,
+      target: 15,
       rewardCoins: 20,
       color: ObjectColor.yellow,
     ),
@@ -127,7 +123,7 @@ const List<List<MissionDefinition>> missionTiers = <List<MissionDefinition>>[
     ),
     MissionDefinition(
       kind: MissionKind.sortColorTotal,
-      target: 40,
+      target: 15,
       rewardCoins: 45,
       color: ObjectColor.green,
     ),
@@ -168,18 +164,18 @@ const List<List<MissionDefinition>> weeklyMissionTiers =
         ),
         MissionDefinition(
           kind: MissionKind.sortTotal,
-          target: 1500,
+          target: 700,
           rewardCoins: 120,
         ),
         MissionDefinition(
           kind: MissionKind.sortColorTotal,
-          target: 300,
+          target: 120,
           rewardCoins: 120,
           color: ObjectColor.blue,
         ),
         MissionDefinition(
           kind: MissionKind.sortColorTotal,
-          target: 300,
+          target: 120,
           rewardCoins: 120,
           color: ObjectColor.red,
         ),
@@ -187,7 +183,7 @@ const List<List<MissionDefinition>> weeklyMissionTiers =
       <MissionDefinition>[
         MissionDefinition(
           kind: MissionKind.perfectTotal,
-          target: 400,
+          target: 200,
           rewardCoins: 180,
         ),
         MissionDefinition(
@@ -202,7 +198,7 @@ const List<List<MissionDefinition>> weeklyMissionTiers =
         ),
         MissionDefinition(
           kind: MissionKind.sortColorTotal,
-          target: 200,
+          target: 80,
           rewardCoins: 180,
           color: ObjectColor.green,
         ),
@@ -215,7 +211,7 @@ const List<List<MissionDefinition>> weeklyMissionTiers =
         ),
         MissionDefinition(
           kind: MissionKind.comboBest,
-          target: 150,
+          target: 90,
           rewardCoins: 250,
         ),
         MissionDefinition(
@@ -225,7 +221,7 @@ const List<List<MissionDefinition>> weeklyMissionTiers =
         ),
         MissionDefinition(
           kind: MissionKind.sortColorTotal,
-          target: 150,
+          target: 60,
           rewardCoins: 250,
           color: ObjectColor.purple,
         ),

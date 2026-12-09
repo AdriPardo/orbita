@@ -1,7 +1,9 @@
-ORBITA is a short portrait game. Colored objects ride a conveyor. Tap the bin that matches the one at the front. Each color also carries a symbol, so you do not have to rely on hue. Vibration marks a hit, a miss, and a milestone.
+ORBITA is a one-tap game. Your rocket circles a planet. Tap the screen and it shoots off in a straight line. If it crosses the orbit of the next planet, it stays circling there. If not, it is lost in space.
 
-A correct tap scores. A wrong tap, or an object that reaches the end, costs a life. Keep matching and the combo climbs into fever, where points are doubled. The round gets harder as it goes: the belts speed up, new colors join with their own bins, and up to four belts run at once. Waves send several objects together. Wild objects score in any bin. Bombs must be left alone. Chameleons change color halfway down.
+It is all about timing. Enter through the middle of the orbit for a perfect landing and more points. Chain landings to build your combo, and at 15 you enter hyperspace and points double. Speed keeps rising, so every round goes a little further than the last.
 
-Between rounds, a level tracks your XP and a title shows on the menu. Achievements, daily and weekly missions, a daily challenge, and a login streak give you a reason to come back. Coins you earn buy looks, including a daily deal. Pause whenever you want. Your best score, level, and streak stay on this device. You can play with no network connection. Optional online rankings and leagues send your score and a public player name only if you join them, and you can leave and delete that data in Settings.
+The sky gets harder step by step, never all at once: gold moons that give coins, meteors crossing the screen, drifting planets, unstable stars that collapse if you stay too long, and tighter and tighter orbits. Every new hazard is introduced before it arrives.
 
-This version is free. It does not show ads and it does not sell anything. Looks do not change the rules.
+Between rounds, a level keeps your XP and a title shows on the menu. Achievements, daily and weekly missions, the daily challenge and the login streak give you a reason to come back. Spend coins on new rockets, planets, trails and backgrounds. Compete on the leaderboards and in the weekly league: the best move up a division every Monday.
+
+You can play offline. Leaderboards and leagues are optional: only if you join are your score and a public name sent, and you can leave and delete that data in Settings. The game is free, with ads and optional purchases. A purchase removes the ads.

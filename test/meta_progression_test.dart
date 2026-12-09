@@ -7,20 +7,14 @@ import 'package:orbita/progression/missions.dart';
 import 'package:orbita/progression/player_progress.dart';
 import 'package:orbita/progression/player_save.dart';
 import 'package:orbita/progression/shop.dart';
-import 'package:orbita/rules/object_color.dart';
 import 'package:orbita/rules/round.dart';
-import 'package:orbita/rules/round_config.dart';
 import 'package:orbita/shell/strings.dart';
 
+import 'support/driver.dart';
+
 Round sortedRound(int count) {
-  final Round round = Round(
-    config: const RoundConfig(beltSpeed: 0.2, spawnInterval: 60),
-  )..begin();
-  round.objects.clear();
-  for (var i = 0; i < count; i++) {
-    round.spawn(color: ObjectColor.red, position: 0.2);
-    round.classify(ObjectColor.red);
-  }
+  final Round round = quietRound();
+  land(round, count);
   return round;
 }
 
@@ -88,11 +82,11 @@ void main() {
       );
       progress.replaceSave(
         progress.save.copyWith(
-          stats: <String, int>{LifetimeStat.sorted.name: 995},
+          stats: <String, int>{LifetimeStat.sorted.name: 495},
         ),
       );
       final RoundSettlement done = progress.finish(sortedRound(10));
-      expect(progress.save.stats[LifetimeStat.sorted.name], 1005);
+      expect(progress.save.stats[LifetimeStat.sorted.name], 505);
       expect(
         progress.save.stats[LifetimeStat.coinsEarned.name],
         greaterThan(0),

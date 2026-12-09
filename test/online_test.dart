@@ -190,8 +190,7 @@ void main() {
       }
     }
     final int best =
-        (config.pointsPerCorrect + config.perfectBonus) *
-        config.wildMultiplier *
+        (config.pointsPerLanding + config.perfectBonus) *
         bestMultiplier *
         config.feverMultiplier;
     expect(best, lessThanOrEqualTo(240));

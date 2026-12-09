@@ -7,43 +7,36 @@ import 'package:flame/game.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
-import 'package:orbita/game/playfield_layout.dart';
 import 'package:orbita/game/playfield_palette.dart';
 import 'package:orbita/game/presentation.dart';
 import 'package:orbita/rules/adaptive_pace.dart';
-import 'package:orbita/rules/belt_object.dart';
-import 'package:orbita/rules/classification.dart';
 import 'package:orbita/rules/object_color.dart';
 import 'package:orbita/rules/round.dart';
 import 'package:orbita/rules/round_event.dart';
 import 'package:orbita/rules/round_snapshot.dart';
-import 'package:orbita/rules/tap_guard.dart';
+import 'package:orbita/rules/space.dart';
 
 /// Short texts the playfield floats over the action. The shell passes
 /// translated strings; the defaults are English.
 class PlayfieldLabels {
   const PlayfieldLabels({
     this.perfect = 'PERFECT',
-    this.fever = 'FEVER!',
+    this.fever = 'HYPERSPACE!',
     this.dodged = 'DODGED',
     this.coin = '+1 coin',
-    this.swap = 'SWAP!',
   });
 
   final String perfect;
   final String fever;
   final String dodged;
   final String coin;
-
-  /// Shown over two containers that are about to trade places.
-  final String swap;
 }
 
-/// Flame playfield for one round.
+/// Flame playfield for one round of Orbita.
 ///
-/// Drawing and pointer routing live here. Score, lives, and which object is
-/// the lead live on [round]. A long frame is clamped so one hitch cannot shove
-/// every object off the belt. Feedback never locks the next press.
+/// Drawing and input live here. Score, lives, and where everything is live
+/// on [round]. A tap anywhere launches the ship. A long frame is clamped so
+/// one hitch cannot throw the ship off the screen.
 class OrbitaPlayfield extends FlameGame {
   OrbitaPlayfield({
     Round? round,
@@ -63,175 +56,50 @@ class OrbitaPlayfield extends FlameGame {
   /// Score, lives, and game over. The shell listens. The screen disposes it.
   final ValueNotifier<RoundSnapshot> hud;
 
-  /// When true, a pulsing marker shows which container the lead object needs.
+  /// When true, a long aim line shows where a jump now would go and lights
+  /// up when it would land. First round only.
   bool guide = false;
 
-  /// When true (the system asked to reduce motion), swapping containers jump
-  /// straight to their new places and the warning does not shake or pulse.
+  /// When true (the system asked to reduce motion), the starfield stands
+  /// still and the screen does not shake.
   bool reduceMotion = false;
 
   static const double _maxFrameStep = 0.1;
   static const double _feedbackSeconds = 0.32;
-  static const double _morphSeconds = 0.45;
-  static const double _swapSeconds = 0.5;
+  static const int _trailLength = 14;
 
-  final TapGuard _taps = TapGuard();
-  final Map<ObjectColor, double> _positiveUntil = <ObjectColor, double>{};
-  final Map<ObjectColor, double> _negativeUntil = <ObjectColor, double>{};
-  final Map<ObjectColor, double> _bumpAt = <ObjectColor, double>{};
-  final Map<int, double> _spawnedAt = <int, double>{};
-
-  PlayfieldLayout? _layout;
-  PlayfieldLayout? _fromLayout;
-  double _morphStart = -10;
-  double _layoutW = double.nan;
-  double _layoutH = double.nan;
-  int _layoutBins = -1;
-  int _layoutLanes = -1;
   double _clock = 0;
   double _missUntil = 0;
   double _shake = 0;
   int _seenEventSerial = 0;
-
-  /// Where each of the two swapping containers stood when the swap began.
-  final Map<ObjectColor, BinFrame> _swapFrom = <ObjectColor, BinFrame>{};
-  double _swapStart = -10;
+  double _camera = 0;
+  final List<Offset> _trail = <Offset>[];
 
   double get clock => _clock;
 
-  /// The layout the round is heading to. Bins and belts ease toward it.
-  PlayfieldLayout get layout {
-    final double width = hasLayout ? canvasSize.x : 0;
-    final double height = hasLayout ? canvasSize.y : 0;
-    final int bins = round.activeColors;
-    final int lanes = round.lanes;
-    final PlayfieldLayout? cached = _layout;
-    if (cached != null &&
-        _layoutW == width &&
-        _layoutH == height &&
-        _layoutBins == bins &&
-        _layoutLanes == lanes) {
-      return cached;
-    }
-    final bool sizeChanged = _layoutW != width || _layoutH != height;
-    if (cached != null && !sizeChanged) {
-      _fromLayout = cached;
-      _morphStart = _clock;
-    } else {
-      _fromLayout = null;
-    }
-    _layoutW = width;
-    _layoutH = height;
-    _layoutBins = bins;
-    _layoutLanes = lanes;
-    final PlayfieldLayout created = PlayfieldLayout(
-      width,
-      height,
-      bins: bins,
-      lanes: lanes,
-    );
-    _layout = created;
-    return created;
-  }
+  /// Pixels per world unit: the field is one unit wide.
+  double get unit => hasLayout ? canvasSize.x : 0;
 
-  double get _morphT {
-    if (_fromLayout == null) {
-      return 1;
-    }
-    final double t = ((_clock - _morphStart) / _morphSeconds).clamp(0.0, 1.0);
-    return _easeOutBack(t);
-  }
+  /// The view bottom in world units, shared by every layer this frame.
+  double get viewBottom => _camera;
 
-  /// Belt rectangle of [lane] as drawn this frame.
-  Rect laneRect(int lane) {
-    final PlayfieldLayout to = layout;
-    final Rect target = to.lanes[lane.clamp(0, to.laneCount - 1)];
-    final PlayfieldLayout? from = _fromLayout;
-    final double t = _morphT;
-    if (from == null || t >= 1) {
-      return target;
-    }
-    final Rect start = lane < from.laneCount
-        ? from.lanes[lane]
-        : from.lanes[from.laneCount - 1];
-    return Rect.lerp(start, target, t)!;
-  }
-
-  /// Container frame for [color] as drawn this frame. Inactive colors have
-  /// zero width. A container follows its color's place in [Round.binOrder].
-  BinFrame binFrameFor(ObjectColor color) {
-    final PlayfieldLayout to = layout;
-    final int slot = round.slotOf(color);
-    if (slot < 0 || slot >= to.frames.length) {
-      final BinFrame last = to.frames.last;
-      return BinFrame(left: last.right, top: last.top, width: 0, height: 0);
-    }
-    final BinFrame target = to.frames[slot];
-    var frame = target;
-    final PlayfieldLayout? from = _fromLayout;
-    final double t = _morphT;
-    if (from != null && t < 1) {
-      final BinFrame start = slot < from.frames.length
-          ? from.frames[slot]
-          : BinFrame(
-              left: from.frames.last.right,
-              top: target.top,
-              width: 0,
-              height: target.height,
-            );
-      frame = BinFrame.lerp(start, target, t.clamp(0.0, 1.0));
-    }
-    final BinFrame? swapFrom = _swapFrom[color];
-    if (swapFrom == null || reduceMotion) {
-      return frame;
-    }
-    final double u = ((_clock - _swapStart) / _swapSeconds).clamp(0.0, 1.0);
-    if (u >= 1) {
-      return frame;
-    }
-    // Both slide across; the one heading right hops over the other.
-    final BinFrame moved = BinFrame.lerp(swapFrom, frame, _easeInOut(u));
-    final double hop =
-        (swapFrom.left < frame.left ? -0.32 : 0.08) *
-        frame.height *
-        math.sin(u * math.pi);
-    return BinFrame(
-      left: moved.left,
-      top: moved.top + hop,
-      width: moved.width,
-      height: moved.height,
-    );
-  }
-
-  /// True while [color]'s container is one of the two about to swap.
-  bool swapPending(ObjectColor color) {
-    final (ObjectColor, ObjectColor)? pending = round.pendingSwap;
-    return pending != null && (pending.$1 == color || pending.$2 == color);
+  /// Screen point of world point ([x], [y]).
+  Offset toScreen(double x, double y) {
+    final double u = unit;
+    return Offset(x * u + shakeOffset, canvasSize.y - (y - _camera) * u);
   }
 
   bool get showMissFlash => _clock < _missUntil;
 
-  /// Horizontal belt shake. Containers are not moved, so taps stay put.
+  /// Horizontal shake after a lost life, in pixels.
   double get shakeOffset {
-    if (_shake <= 0) {
+    if (_shake <= 0 || reduceMotion) {
       return 0;
     }
-    return math.sin(_clock * 46) * 6 * _shake;
+    return math.sin(_clock * 60) * 9 * _shake;
   }
 
-  bool binPositive(ObjectColor color) => _clock < (_positiveUntil[color] ?? 0);
-
-  bool binNegative(ObjectColor color) => _clock < (_negativeUntil[color] ?? 0);
-
-  /// 0 at rest, up to 1 right after an object lands in the bin.
-  double binBump(ObjectColor color) {
-    final double at = _bumpAt[color] ?? -10;
-    final double age = _clock - at;
-    if (age < 0 || age > 0.35) {
-      return 0;
-    }
-    return math.sin((age / 0.35) * math.pi) * (1 - age / 0.35 * 0.5);
-  }
+  List<Offset> get trail => _trail;
 
   @override
   Color backgroundColor() => presentation.backgroundBottom;
@@ -239,34 +107,19 @@ class OrbitaPlayfield extends FlameGame {
   @override
   Future<void> onLoad() async {
     await super.onLoad();
-    // World (0, 0) is the top-left of the canvas, matching the layout.
     camera.viewfinder.anchor = Anchor.topLeft;
-    world.add(_Backdrop());
-    world.add(_Conveyor());
-    world.add(_BeltObjects());
-    for (final ObjectColor color in ObjectColor.values) {
-      world.add(_ColorBin(color));
-    }
-    world.add(_Guide());
-    world.add(_SwapCue());
-    round.begin();
-    _noteSpawns();
-    _placeBins();
-    _publish();
-  }
-
-  @override
-  void onGameResize(Vector2 size) {
-    super.onGameResize(size);
-    _layout = null;
-    _fromLayout = null;
-    _placeBins();
+    await world.addAll(<Component>[
+      _Backdrop(),
+      _Planets(),
+      _Meteors(),
+      _ShipView(),
+      _TapLayer(),
+    ]);
+    _camera = round.cameraY;
   }
 
   @override
   void update(double dt) {
-    // A paused round does not advance belt time. Passing 0 keeps the tree
-    // mounted without moving stripes, spawns, or feedback clocks.
     if (round.isPaused) {
       super.update(0);
       return;
@@ -275,89 +128,152 @@ class OrbitaPlayfield extends FlameGame {
     if (step > 0) {
       _clock += step;
       if (_shake > 0) {
-        _shake -= step * 3;
-        if (_shake < 0) {
-          _shake = 0;
-        }
+        _shake = math.max(0, _shake - step * 3);
       }
       if (!round.isGameOver) {
         final int livesBefore = round.lives;
         final int serialBefore = round.eventSerial;
         final int unlockBefore = round.unlockSerial;
         final bool feverBefore = round.feverActive;
-        final int swapBefore = round.swapSerial;
-        final int warningBefore = round.swapWarningSerial;
-        final (ObjectColor, ObjectColor)? pending = round.pendingSwap;
-        final Map<ObjectColor, BinFrame> before = <ObjectColor, BinFrame>{
-          if (pending != null && hasLayout) ...<ObjectColor, BinFrame>{
-            pending.$1: binFrameFor(pending.$1),
-            pending.$2: binFrameFor(pending.$2),
-          },
-        };
+        final bool flyingBefore = round.ship.flying;
+        final Offset shipBefore = Offset(round.ship.x, round.ship.y);
         round.tick(step);
-        _noteSpawns();
-        if (round.swapSerial != swapBefore) {
-          _swapFrom
-            ..clear()
-            ..addAll(before);
-          _swapStart = _clock;
-        }
         if (round.lives != livesBefore) {
           _missUntil = _clock + _feedbackSeconds;
           _shake = 1;
+          _trail.clear();
+          if (hasLayout) {
+            _burstAt(shipBefore, PlayfieldPalette.coral, 16);
+          }
         }
-        if (round.eventSerial != serialBefore &&
-            round.lives == livesBefore &&
-            round.lastEvent == RoundEvent.dodged &&
-            hasLayout) {
-          // A bomb left the belt untouched.
-          _floatText(
-            labels.dodged,
-            layout.width / 2,
-            layout.beltBottom - 8,
-            color: PlayfieldPalette.mist,
-            size: 18,
-          );
+        if (round.eventSerial != serialBefore) {
+          _onEvent(flyingBefore);
         }
         if (round.eventSerial != serialBefore ||
             round.unlockSerial != unlockBefore ||
-            round.swapSerial != swapBefore ||
-            round.swapWarningSerial != warningBefore ||
             round.feverActive != feverBefore) {
           _publish();
         }
       }
-      _placeBins();
+      // The camera eases after the rules so every layer shares one frame.
+      _camera = round.cameraY;
+      if (hasLayout && !round.isGameOver) {
+        _trail.add(Offset(round.ship.x, round.ship.y));
+        if (_trail.length > _trailLength) {
+          _trail.removeAt(0);
+        }
+      }
     }
     super.update(step);
   }
 
-  /// Classifies the lead object on the first down of [pointerId].
-  ///
-  /// A repeated down for the same pointer is ignored. The release of that
-  /// pointer, or a different pointer, can classify again on the same frame
-  /// the previous object left. Nothing here waits for the flash to finish.
-  void pressContainer(int pointerId, ObjectColor color) {
-    if (!_taps.accept(pointerId) || round.status != RoundStatus.playing) {
+  void _onEvent(bool flyingBefore) {
+    if (!hasLayout) {
       return;
     }
-    if (color.index >= round.activeColors) {
-      return;
+    final Planet? planet = round.planetById(round.lastPlanetId);
+    switch (round.lastEvent) {
+      case RoundEvent.correct:
+        if (planet == null) {
+          return;
+        }
+        final Offset at = Offset(round.ship.x, round.ship.y);
+        final Color color = PlayfieldPalette.fill(planet.color);
+        _burstAt(at, color, round.lastEventPerfect ? 18 : 10);
+        final Offset top = toScreen(planet.x, planet.y + planet.orbit);
+        _floatText(
+          '+${round.lastPoints}',
+          top.dx,
+          top.dy - 4,
+          color: PlayfieldPalette.cream,
+          size: 22,
+        );
+        if (round.lastEventPerfect) {
+          _floatText(
+            labels.perfect,
+            top.dx,
+            top.dy - 34,
+            color: PlayfieldPalette.gold,
+            size: 26,
+          );
+        }
+        if (round.lastEventCoin) {
+          _floatText(
+            labels.coin,
+            top.dx,
+            top.dy - (round.lastEventPerfect ? 64 : 34),
+            color: PlayfieldPalette.gold,
+            size: 18,
+          );
+        }
+        if (round.feverActive && round.combo % round.config.feverEvery == 0) {
+          _floatText(
+            labels.fever,
+            canvasSize.x / 2,
+            canvasSize.y * 0.42,
+            color: PlayfieldPalette.gold,
+            size: 34,
+            life: 1.2,
+          );
+        }
+      case RoundEvent.dodged:
+        _floatText(
+          labels.dodged,
+          canvasSize.x / 2,
+          canvasSize.y * 0.3,
+          color: PlayfieldPalette.mist,
+          size: 18,
+        );
+      case RoundEvent.wrong:
+        if (planet != null) {
+          _burstAt(
+            Offset(planet.x, planet.y),
+            const Color(0xFFFF9F1C),
+            22,
+            power: 1.4,
+          );
+        }
+      default:
+        break;
     }
-    final BeltObject? lead = round.lead;
-    final ObjectColor? leadColor = lead?.color;
-    final ObjectKind? leadKind = lead?.kind;
-    final ClassificationResult result = round.classify(color);
-    if (result.verdict == ClassificationVerdict.correct) {
-      _flash(color, positive: true);
-      _launch(result, leadColor ?? color, leadKind ?? ObjectKind.normal, color);
-    } else if (result.verdict == ClassificationVerdict.wrong) {
-      _flash(color, positive: false);
-      _shake = 1;
-      _missUntil = _clock + _feedbackSeconds;
+  }
+
+  void _burstAt(Offset at, Color color, int count, {double power = 1}) {
+    world.add(
+      _Burst(
+        origin: toScreen(at.dx, at.dy),
+        color: color,
+        count: count,
+        power: power,
+      ),
+    );
+  }
+
+  void _floatText(
+    String text,
+    double x,
+    double y, {
+    required Color color,
+    required double size,
+    double life = 0.75,
+  }) {
+    world.add(
+      _FloatingText(
+        text: text,
+        x: x,
+        y: y,
+        color: color,
+        size: size,
+        life: life,
+      ),
+    );
+  }
+
+  /// A tap anywhere: launch the ship.
+  void tap() {
+    if (round.jump()) {
+      _publish();
     }
-    _noteSpawns();
-    _publish();
   }
 
   /// Freezes the round. False when it is not playing.
@@ -379,31 +295,16 @@ class OrbitaPlayfield extends FlameGame {
   }
 
   /// Pushes the current round numbers to the HUD after a booster or continue.
-  void syncHud() {
-    _noteSpawns();
-    _publish();
-  }
+  void syncHud() => _publish();
 
-  void releasePointer(int pointerId) {
-    _taps.release(pointerId);
-  }
-
-  /// New round in place: 0 points, full lives, a new opening object.
+  /// New round in place: 0 points, full lives, a new sky.
   void restart({PaceConfig? pace}) {
     round.restart(pace: pace);
-    _taps.clear();
-    _positiveUntil.clear();
-    _negativeUntil.clear();
-    _bumpAt.clear();
     _missUntil = 0;
     _shake = 0;
-    _spawnedAt.clear();
-    _swapFrom.clear();
-    _swapStart = -10;
-    _layout = null;
-    _fromLayout = null;
+    _trail.clear();
+    _camera = round.cameraY;
     _seenEventSerial = 0;
-    _noteSpawns();
     final List<_Transient> transient = world.children
         .whereType<_Transient>()
         .toList();
@@ -411,154 +312,6 @@ class OrbitaPlayfield extends FlameGame {
       component.removeFromParent();
     }
     _publish();
-  }
-
-  void _flash(ObjectColor color, {required bool positive}) {
-    final double until = _clock + _feedbackSeconds;
-    if (positive) {
-      _positiveUntil[color] = until;
-      _negativeUntil.remove(color);
-    } else {
-      _negativeUntil[color] = until;
-      _positiveUntil.remove(color);
-    }
-  }
-
-  void _launch(
-    ClassificationResult result,
-    ObjectColor objectColor,
-    ObjectKind kind,
-    ObjectColor bin,
-  ) {
-    if (!hasLayout) {
-      return;
-    }
-    final PlayfieldLayout frame = layout;
-    final Offset from = Offset(
-      laneRect(result.lane).center.dx,
-      frame.objectCenterY(result.position, round.config.beltLength),
-    );
-    final BinFrame target = binFrameFor(bin);
-    final Offset to = Offset(target.centerX, target.top + target.height * 0.2);
-    world.add(
-      _FlyingObject(
-        from: from,
-        to: to,
-        size: frame.objectSize,
-        color: kind == ObjectKind.wild ? bin : objectColor,
-        onArrive: () => _arrive(bin, to, result),
-      ),
-    );
-  }
-
-  void _arrive(ObjectColor bin, Offset at, ClassificationResult result) {
-    _bumpAt[bin] = _clock;
-    world.add(
-      _Burst(
-        origin: at,
-        color: PlayfieldPalette.fill(bin),
-        count: result.perfect || result.milestone ? 18 : 11,
-        power: result.perfect ? 1.4 : 1,
-      ),
-    );
-    final double x = at.dx;
-    final double y = at.dy - 6;
-    _floatText(
-      '+${result.pointsAwarded}',
-      x,
-      y,
-      color: round.feverActive ? PlayfieldPalette.gold : PlayfieldPalette.cream,
-      size: 26,
-    );
-    var lift = 30.0;
-    if (result.perfect) {
-      _floatText(
-        labels.perfect,
-        x,
-        y - lift,
-        color: PlayfieldPalette.gold,
-        size: 18,
-      );
-      lift += 24;
-    }
-    if (result.milestone) {
-      _floatText(
-        'x${result.multiplier}',
-        layout.width / 2,
-        layout.beltTop + layout.beltHeight * 0.42,
-        color: PlayfieldPalette.gold,
-        size: 64,
-        life: 0.8,
-      );
-    }
-    if (result.feverStarted) {
-      _floatText(
-        labels.fever,
-        layout.width / 2,
-        layout.beltTop + layout.beltHeight * 0.3,
-        color: PlayfieldPalette.coral,
-        size: 48,
-        life: 1,
-      );
-    }
-    if (result.kind == ObjectKind.coin) {
-      _floatText(
-        labels.coin,
-        x,
-        y - lift,
-        color: PlayfieldPalette.gold,
-        size: 16,
-      );
-    }
-  }
-
-  void _floatText(
-    String text,
-    double x,
-    double y, {
-    required Color color,
-    required double size,
-    double life = 0.6,
-  }) {
-    if (!hasLayout) {
-      return;
-    }
-    world.add(
-      _FloatingText(
-        text: text,
-        x: x,
-        y: y,
-        color: color,
-        size: size,
-        life: life,
-      ),
-    );
-  }
-
-  void _noteSpawns() {
-    final Set<int> live = <int>{};
-    for (final BeltObject object in round.objects) {
-      live.add(object.id);
-      _spawnedAt.putIfAbsent(object.id, () => _clock);
-    }
-    _spawnedAt.removeWhere((int id, double _) => !live.contains(id));
-  }
-
-  double _objectScale(int id) {
-    final double age = _clock - (_spawnedAt[id] ?? _clock);
-    final double t = (age / 0.22).clamp(0.0, 1.0);
-    return 0.4 + 0.6 * _easeOutBack(t);
-  }
-
-  void _placeBins() {
-    if (!hasLayout || canvasSize.x <= 0 || canvasSize.y <= 0) {
-      return;
-    }
-    for (final _ColorBin bin in world.children.whereType<_ColorBin>()) {
-      final BinFrame rect = binFrameFor(bin.color);
-      bin.position.setValues(rect.left, rect.top);
-      bin.size.setValues(rect.width, rect.height);
-    }
   }
 
   void _publish() {
@@ -572,10 +325,9 @@ class OrbitaPlayfield extends FlameGame {
 
   /// Serial of the latest round event pushed to the HUD.
   int get publishedEventSerial => _seenEventSerial;
-}
 
-double _easeInOut(double t) {
-  return t < 0.5 ? 4 * t * t * t : 1 - math.pow(-2 * t + 2, 3) / 2;
+  /// Where a jump right now would land, and how far it would fly.
+  (Planet, double)? aimTarget() => round.aim();
 }
 
 double _easeOutBack(double t) {
@@ -609,14 +361,10 @@ RoundSnapshot _capture(Round round) {
     slowMotion: round.slowMotionActive,
     difficultyStep: round.difficultyStep,
     fever: round.feverActive,
-    activeColors: round.activeColors,
-    lanes: round.lanes,
     unlockSerial: round.unlockSerial,
     lastUnlock: round.lastUnlock,
     lastUnlockedKind: round.lastUnlockedKind,
     nextMilestone: next,
-    swapSerial: round.swapSerial,
-    swapWarningSerial: round.swapWarningSerial,
     lastUnlockKey: round.lastUnlockKey,
     lastUnlockAnnounced: round.lastUnlockAnnounced,
   );
@@ -625,14 +373,268 @@ RoundSnapshot _capture(Round round) {
 /// Marker for short-lived effects that a restart clears.
 mixin _Transient on Component {}
 
-/// Field gradient, fever glow, and the red edge flash after a mistake.
+/// Catches taps anywhere on the field.
+class _TapLayer extends PositionComponent
+    with TapCallbacks, HasGameReference<OrbitaPlayfield> {
+  _TapLayer() : super(priority: 30);
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    size.setFrom(game.canvasSize);
+  }
+
+  @override
+  bool containsLocalPoint(Vector2 point) => true;
+
+  @override
+  void onTapDown(TapDownEvent event) => game.tap();
+}
+
+/// Planets, their orbits, the aim line, and the unstable countdown.
+class _Planets extends Component with HasGameReference<OrbitaPlayfield> {
+  _Planets() : super(priority: 1);
+
+  final Paint _orbit = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.6;
+  final Paint _home = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.4;
+  final Paint _aim = Paint()..strokeCap = StrokeCap.round;
+  final Paint _timer = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 4
+    ..strokeCap = StrokeCap.round;
+
+  @override
+  void render(Canvas canvas) {
+    if (!game.hasLayout || game.unit <= 0) {
+      return;
+    }
+    final Round round = game.round;
+    final double u = game.unit;
+    final Planet? home = round.home;
+    final (Planet, double)? aim = home == null ? null : game.aimTarget();
+    for (final Planet p in round.planets) {
+      final Offset c = game.toScreen(p.x, p.y);
+      if (c.dy < -p.orbit * u * 2 || c.dy > game.canvasSize.y + p.orbit * u) {
+        continue;
+      }
+      if (p.collapsed) {
+        continue;
+      }
+      final bool isHome = home != null && p.id == home.id;
+      final bool isAim = game.guide && aim != null && aim.$1.id == p.id;
+      final Paint ring = isHome ? _home : _orbit;
+      ring.color = isAim
+          ? PlayfieldPalette.mint.withValues(alpha: 0.9)
+          : PlayfieldPalette.cream.withValues(alpha: isHome ? 0.5 : 0.22);
+      _dashedCircle(canvas, c, p.orbit * u, ring, dashes: isHome ? 36 : 28);
+      final double r = p.radius * u;
+      final double heat = p.unstable
+          ? (p.heldFor / round.unstableLimit).clamp(0.0, 1.0)
+          : 0;
+      ObjectArt.draw(
+        canvas,
+        Rect.fromCircle(center: c, radius: r),
+        game.presentation.objectShape,
+        p.color,
+        kind: p.kind,
+        coinTaken: p.coinTaken,
+        clock: game.clock,
+        heat: heat,
+      );
+      if (isHome && p.unstable) {
+        _timer.color = PlayfieldPalette.coral;
+        canvas.drawArc(
+          Rect.fromCircle(center: c, radius: p.orbit * u + 8),
+          -math.pi / 2,
+          math.pi * 2 * (1 - heat),
+          false,
+          _timer,
+        );
+      }
+    }
+    if (home != null && !round.isGameOver) {
+      _drawAim(canvas, aim);
+    }
+  }
+
+  void _drawAim(Canvas canvas, (Planet, double)? aim) {
+    final Round round = game.round;
+    final Ship ship = round.ship;
+    final double d = ship.direction.toDouble();
+    final double ux = -math.sin(ship.angle) * d;
+    final double uy = math.cos(ship.angle) * d;
+    final double length = game.guide
+        ? (aim?.$2 ?? 0.6)
+        : math.min(0.16, aim?.$2 ?? 0.16);
+    final bool hit = game.guide && aim != null;
+    _aim.color = (hit ? PlayfieldPalette.mint : PlayfieldPalette.cream)
+        .withValues(alpha: game.guide ? 0.8 : 0.45);
+    const int dots = 12;
+    for (var i = 1; i <= dots; i++) {
+      final double t = length * i / dots;
+      final Offset at = game.toScreen(ship.x + ux * t, ship.y + uy * t);
+      canvas.drawCircle(at, game.guide ? 3 : 2.2 * (1 - i / (dots + 2)), _aim);
+    }
+  }
+
+  void _dashedCircle(
+    Canvas canvas,
+    Offset c,
+    double r,
+    Paint paint, {
+    required int dashes,
+  }) {
+    final double spin = game.reduceMotion ? 0 : game.clock * 0.3;
+    final double sweep = math.pi * 2 / dashes;
+    final Rect rect = Rect.fromCircle(center: c, radius: r);
+    for (var i = 0; i < dashes; i++) {
+      canvas.drawArc(rect, spin + i * sweep, sweep * 0.55, false, paint);
+    }
+  }
+}
+
+class _Meteors extends Component with HasGameReference<OrbitaPlayfield> {
+  _Meteors() : super(priority: 3);
+
+  @override
+  void render(Canvas canvas) {
+    if (!game.hasLayout || game.unit <= 0) {
+      return;
+    }
+    final double u = game.unit;
+    for (final Meteor m in game.round.meteors) {
+      if (m.hit) {
+        continue;
+      }
+      final Offset c = game.toScreen(m.x, m.y);
+      canvas.save();
+      canvas.translate(c.dx, c.dy);
+      // The tail is drawn pointing up; turn it to trail behind the motion.
+      canvas.rotate(m.vx > 0 ? -math.pi / 2 : math.pi / 2);
+      ObjectArt.meteor(
+        canvas,
+        Rect.fromCircle(center: Offset.zero, radius: m.radius * u),
+        game.clock,
+      );
+      canvas.restore();
+    }
+  }
+}
+
+/// The ship, its glowing trail, and the shield blink after a lost life.
+class _ShipView extends Component with HasGameReference<OrbitaPlayfield> {
+  _ShipView() : super(priority: 5);
+
+  final Paint _trail = Paint()..strokeCap = StrokeCap.round;
+  final Paint _body = Paint()..color = PlayfieldPalette.cream;
+  final Paint _window = Paint()..color = const Color(0xFF3D8BFF);
+  final Paint _flame = Paint();
+  final Paint _shield = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.5;
+
+  @override
+  void render(Canvas canvas) {
+    if (!game.hasLayout || game.unit <= 0) {
+      return;
+    }
+    final Round round = game.round;
+    final Ship ship = round.ship;
+    final List<Offset> trail = game.trail;
+    for (var i = 1; i < trail.length; i++) {
+      final double t = i / trail.length;
+      _trail
+        ..color =
+            (round.feverActive
+                    ? PlayfieldPalette.gold
+                    : const Color(0xFF7FE7FF))
+                .withValues(alpha: 0.55 * t)
+        ..strokeWidth = 2 + 6 * t;
+      canvas.drawLine(
+        game.toScreen(trail[i - 1].dx, trail[i - 1].dy),
+        game.toScreen(trail[i].dx, trail[i].dy),
+        _trail,
+      );
+    }
+    if (round.shielded && !game.reduceMotion) {
+      if ((game.clock * 10).floor().isEven) {
+        return;
+      }
+    }
+    final Offset c = game.toScreen(ship.x, ship.y);
+    // Heading on screen. y flips between the world and the canvas.
+    double hx;
+    double hy;
+    if (ship.flying) {
+      hx = ship.vx;
+      hy = ship.vy;
+    } else {
+      final double d = ship.direction.toDouble();
+      hx = -math.sin(ship.angle) * d;
+      hy = math.cos(ship.angle) * d;
+    }
+    final double heading = math.atan2(-hy, hx);
+    final double s = math.max(9, game.unit * 0.026);
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(heading);
+    final double flicker = 0.7 + 0.3 * math.sin(game.clock * 40);
+    _flame.color =
+        (round.feverActive ? PlayfieldPalette.gold : const Color(0xFFFF9F1C))
+            .withValues(alpha: 0.9);
+    final Path flame = Path()
+      ..moveTo(-s * 0.7, -s * 0.35)
+      ..lineTo(-s * (ship.flying ? 2.1 : 1.4) * flicker, 0)
+      ..lineTo(-s * 0.7, s * 0.35)
+      ..close();
+    canvas.drawPath(flame, _flame);
+    final Path body = Path()
+      ..moveTo(s * 1.1, 0)
+      ..quadraticBezierTo(s * 0.4, -s * 0.75, -s * 0.8, -s * 0.55)
+      ..lineTo(-s * 0.8, s * 0.55)
+      ..quadraticBezierTo(s * 0.4, s * 0.75, s * 1.1, 0)
+      ..close();
+    canvas.drawPath(body, _body);
+    canvas.drawCircle(Offset(s * 0.2, 0), s * 0.24, _window);
+    canvas.restore();
+    if (round.shielded) {
+      _shield.color = const Color(0xFF7FE7FF).withValues(alpha: 0.7);
+      canvas.drawCircle(c, s * 1.7, _shield);
+    }
+  }
+}
+
+/// Deep-space gradient, a slow starfield, two nebula clouds, the fever glow,
+/// and the red edge flash after a mistake.
 class _Backdrop extends Component with HasGameReference<OrbitaPlayfield> {
   _Backdrop() : super(priority: -1);
 
+  static const int _starCount = 90;
   final Paint _gradient = Paint();
   final Paint _glow = Paint();
+  final Paint _star = Paint();
+  final Paint _nebulaA = Paint();
+  final Paint _nebulaB = Paint();
+  final List<double> _stars = <double>[];
   double _w = -1;
   double _h = -1;
+
+  void _seedStars() {
+    final math.Random random = math.Random(42);
+    for (var i = 0; i < _starCount; i++) {
+      // x, y, radius, parallax speed, twinkle phase.
+      _stars
+        ..add(random.nextDouble())
+        ..add(random.nextDouble())
+        ..add(0.6 + random.nextDouble() * random.nextDouble() * 1.8)
+        ..add(0.004 + random.nextDouble() * 0.018)
+        ..add(random.nextDouble() * math.pi * 2);
+    }
+  }
 
   @override
   void render(Canvas canvas) {
@@ -641,6 +643,9 @@ class _Backdrop extends Component with HasGameReference<OrbitaPlayfield> {
     if (w <= 0 || h <= 0) {
       return;
     }
+    if (_stars.isEmpty) {
+      _seedStars();
+    }
     if (_w != w || _h != h) {
       _w = w;
       _h = h;
@@ -648,181 +653,69 @@ class _Backdrop extends Component with HasGameReference<OrbitaPlayfield> {
         game.presentation.background,
         game.presentation.backgroundBottom,
       ]);
+      _nebulaA.shader = ui.Gradient.radial(
+        Offset(w * 0.15, h * 0.22),
+        w * 0.7,
+        <Color>[
+          game.presentation.rail.withValues(alpha: 0.22),
+          game.presentation.rail.withValues(alpha: 0),
+        ],
+      );
+      _nebulaB.shader = ui.Gradient.radial(
+        Offset(w * 0.9, h * 0.62),
+        w * 0.6,
+        <Color>[const Color(0x33FF5CC8), const Color(0x00FF5CC8)],
+      );
     }
-    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), _gradient);
+    final Rect field = Rect.fromLTWH(0, 0, w, h);
+    canvas.drawRect(field, _gradient);
+    canvas.drawRect(field, _nebulaA);
+    canvas.drawRect(field, _nebulaB);
+    final double clock = game.reduceMotion ? 0 : game.clock;
+    for (var i = 0; i < _stars.length; i += 5) {
+      final double y = (_stars[i + 1] + clock * _stars[i + 3]) % 1.0;
+      final double twinkle =
+          0.45 + 0.55 * (0.5 + 0.5 * math.sin(clock * 2.2 + _stars[i + 4]));
+      _star.color = PlayfieldPalette.cream.withValues(alpha: 0.75 * twinkle);
+      canvas.drawCircle(Offset(_stars[i] * w, y * h), _stars[i + 2], _star);
+    }
     if (game.round.feverActive) {
       final double pulse = 0.5 + 0.5 * math.sin(game.clock * 8);
       _glow
         ..color = PlayfieldPalette.gold.withValues(alpha: 0.18 + 0.14 * pulse)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 14 + 6 * pulse;
-      canvas.drawRect(Rect.fromLTWH(0, 0, w, h), _glow);
+      canvas.drawRect(field, _glow);
     } else if (game.showMissFlash) {
       _glow
         ..color = PlayfieldPalette.coral.withValues(alpha: 0.35)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 18;
-      canvas.drawRect(Rect.fromLTWH(0, 0, w, h), _glow);
+      canvas.drawRect(field, _glow);
     }
   }
 }
 
-class _Conveyor extends Component with HasGameReference<OrbitaPlayfield> {
-  _Conveyor() : super(priority: 0);
-
-  static const double _period = 30;
-  final List<double> _offsets = <double>[0, 0, 0, 0];
-  final Paint _zone = Paint()..color = const Color(0x14FFFFFF);
-  final Paint _inner = Paint()..color = const Color(0x33000000);
-
-  @override
-  void update(double dt) {
-    if (game.round.isGameOver ||
-        game.round.isPaused ||
-        game.round.frozen ||
-        dt <= 0) {
-      return;
-    }
-    for (var lane = 0; lane < _offsets.length; lane++) {
-      final double pixelsPerSecond =
-          game.layout.objectTravel * game.round.laneSpeed(lane);
-      _offsets[lane] = (_offsets[lane] + pixelsPerSecond * dt) % _period;
-    }
-  }
-
-  @override
-  void render(Canvas canvas) {
-    final PlayfieldLayout layout = game.layout;
-    if (layout.beltHeight <= 1) {
-      return;
-    }
-    canvas.save();
-    canvas.translate(game.shakeOffset, 0);
-    for (var lane = 0; lane < layout.laneCount; lane++) {
-      _drawBelt(canvas, layout, game.laneRect(lane), _offsets[lane]);
-    }
-    canvas.restore();
-  }
-
-  void _drawBelt(
-    Canvas canvas,
-    PlayfieldLayout layout,
-    Rect rect,
-    double offset,
-  ) {
-    if (rect.width <= 1) {
-      return;
-    }
-    final Radius radius = Radius.circular(rect.width * 0.18);
-    final RRect rail = RRect.fromRectAndRadius(rect.inflate(5), radius);
-    final RRect belt = RRect.fromRectAndRadius(rect, radius);
-    canvas.drawRRect(rail.shift(const Offset(0, 5)), PlayfieldPaints.shadow);
-    canvas.drawRRect(rail, game.style.rail);
-    canvas.drawRRect(belt, game.style.belt);
-    canvas.save();
-    canvas.clipRRect(belt);
-    // Chevrons moving toward the containers.
-    final double chevronWidth = rect.width - 28;
-    for (
-      double y = rect.top - _period + offset;
-      y < rect.bottom;
-      y += _period
-    ) {
-      final Path chevron = Path()
-        ..moveTo(rect.left + 14, y)
-        ..lineTo(rect.center.dx, y + 9)
-        ..lineTo(rect.left + 14 + chevronWidth, y)
-        ..lineTo(rect.left + 14 + chevronWidth, y + 6)
-        ..lineTo(rect.center.dx, y + 15)
-        ..lineTo(rect.left + 14, y + 6)
-        ..close();
-      canvas.drawPath(chevron, game.style.stripe);
-    }
-    _drawMotif(canvas, rect);
-    // Perfect zone: the last stretch of the belt.
-    final double zoneTop = layout.objectCenterY(
-      game.round.config.perfectFrom * game.round.config.beltLength,
-      game.round.config.beltLength,
-    );
-    canvas.drawRect(
-      Rect.fromLTRB(rect.left, zoneTop, rect.right, rect.bottom),
-      _zone,
-    );
-    // Inner shade on the sides.
-    canvas.drawRect(Rect.fromLTWH(rect.left, rect.top, 6, rect.height), _inner);
-    canvas.drawRect(
-      Rect.fromLTWH(rect.right - 6, rect.top, 6, rect.height),
-      _inner,
-    );
-    canvas.restore();
-
-    final RRect mark = RRect.fromRectAndRadius(
-      Rect.fromLTWH(rect.left + 14, rect.bottom - 12, rect.width - 28, 6),
-      const Radius.circular(3),
-    );
-    canvas.drawRRect(
-      mark,
-      game.showMissFlash ? PlayfieldPaints.miss : PlayfieldPaints.endMark,
-    );
-  }
-
-  void _drawMotif(Canvas canvas, Rect rect) {
-    final BackgroundMotif motif = game.presentation.backgroundMotif;
-    if (motif == BackgroundMotif.plain) {
-      return;
-    }
-    if (motif == BackgroundMotif.dots) {
-      const double step = 22;
-      for (double y = rect.top + 16; y < rect.bottom - 10; y += step) {
-        canvas.drawCircle(
-          Offset(rect.left + rect.width * 0.2, y),
-          2.2,
-          game.style.motif,
-        );
-        canvas.drawCircle(
-          Offset(rect.left + rect.width * 0.8, y + 8),
-          2.2,
-          game.style.motif,
-        );
-      }
-      return;
-    }
-    for (double y = rect.top + 8; y < rect.bottom; y += 18) {
-      canvas.drawRect(Rect.fromLTWH(rect.left + 8, y, 4, 8), game.style.motif);
-      canvas.drawRect(
-        Rect.fromLTWH(rect.right - 12, y + 9, 4, 8),
-        game.style.motif,
-      );
-    }
-  }
-}
-
-/// Shape and symbol drawing shared by belt objects and flying objects.
+/// Planet, symbol, and meteor drawing shared by the field and the shell.
 abstract final class ObjectArt {
   static final Path _path = Path();
-  static final Paint _bomb = Paint()..color = const Color(0xFF262A3F);
+  static final Paint _bomb = Paint()..color = const Color(0xFF5B4A44);
   static final Paint _bombShine = Paint()..color = const Color(0x55FFFFFF);
   static final Paint _fuse = Paint()
     ..color = const Color(0xFFB98A5A)
     ..style = PaintingStyle.stroke
     ..strokeWidth = 3
     ..strokeCap = StrokeCap.round;
-  static final Paint _spark = Paint()..color = PlayfieldPalette.gold;
   static final Paint _danger = Paint()
     ..color = PlayfieldPalette.coral
     ..style = PaintingStyle.stroke
     ..strokeWidth = 3;
-  static final Paint _white = Paint()..color = PlayfieldPalette.cream;
+  static final Paint _halo = Paint();
   static final Paint _gold = Paint()..color = PlayfieldPalette.gold;
   static final Paint _goldEdge = Paint()
     ..color = const Color(0xFFC98A00)
     ..style = PaintingStyle.stroke
     ..strokeWidth = 2;
-  static final Paint _dash = Paint()
-    ..color = PlayfieldPalette.cream
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 2.5
-    ..strokeCap = StrokeCap.round;
 
   static Path shape(Rect rect, ObjectShape shape) {
     final Path p = _path..reset();
@@ -854,8 +747,9 @@ abstract final class ObjectArt {
       case ObjectShape.star:
         _star(p, rect.center, rect.shortestSide / 2 * 1.15, 0.5);
       case ObjectShape.rounded:
-        p.addRRect(
-          RRect.fromRectAndRadius(rect, Radius.circular(rect.height * 0.3)),
+        // The default look is a ringed planet: a round body.
+        p.addOval(
+          Rect.fromCircle(center: rect.center, radius: rect.shortestSide / 2),
         );
     }
     return p;
@@ -876,8 +770,14 @@ abstract final class ObjectArt {
   }
 
   /// The symbol that names a color without relying on hue.
-  static void symbol(Canvas canvas, Offset c, double s, ObjectColor color) {
-    final Paint paint = PlayfieldPaints.label(color);
+  static void symbol(
+    Canvas canvas,
+    Offset c,
+    double s,
+    ObjectColor color, {
+    Paint? ink,
+  }) {
+    final Paint paint = ink ?? PlayfieldPaints.label(color);
     final Path p = _path..reset();
     switch (color) {
       case ObjectColor.red:
@@ -915,79 +815,103 @@ abstract final class ObjectArt {
     canvas.drawPath(p, paint);
   }
 
-  /// Draws one object of [color] and [kind] filling [rect].
+  /// Draws one planet of [color] and [kind] filling [rect].
   static void draw(
     Canvas canvas,
     Rect rect,
     ObjectShape skin,
-    ObjectColor color,
-    ObjectKind kind, {
-    ObjectColor? alternate,
+    ObjectColor color, {
+    PlanetKind kind = PlanetKind.normal,
+    bool coinTaken = false,
     double clock = 0,
+    double heat = 0,
   }) {
-    if (kind == ObjectKind.bomb) {
-      _drawBomb(canvas, rect, clock);
-      return;
+    if (kind == PlanetKind.unstable) {
+      // A hot halo that swells as the star nears collapse.
+      final double pulse = 0.5 + 0.5 * math.sin(clock * (6 + heat * 14));
+      _halo.color = PlayfieldPalette.coral.withValues(
+        alpha: 0.25 + 0.35 * pulse + 0.3 * heat,
+      );
+      canvas.drawCircle(
+        rect.center,
+        rect.shortestSide / 2 * (1.25 + 0.2 * pulse + 0.25 * heat),
+        _halo,
+      );
     }
     final Path body = shape(rect.shift(const Offset(0, 5)), skin);
     canvas.drawPath(body, PlayfieldPaints.shadow);
-    if (kind == ObjectKind.wild) {
-      final Path wild = shape(rect, skin);
+    final bool ringed = skin == ObjectShape.rounded;
+    if (ringed) {
+      _ring(canvas, rect, color, back: true);
+    }
+    canvas.drawPath(shape(rect, skin), PlayfieldPaints.shade(color));
+    final Path lit = shape(
+      Rect.fromLTRB(
+        rect.left,
+        rect.top,
+        rect.right - rect.width * 0.06,
+        rect.bottom - rect.height * 0.08,
+      ),
+      skin,
+    );
+    canvas.drawPath(lit, PlayfieldPaints.fill(color));
+    if (skin == ObjectShape.rounded || skin == ObjectShape.circle) {
+      // Cloud bands or craters, clipped to the planet body.
       canvas.save();
-      canvas.clipPath(wild);
-      final double band = rect.width / ObjectColor.values.length;
-      for (var i = 0; i < ObjectColor.values.length; i++) {
+      canvas.clipPath(shape(rect, skin));
+      final Paint band = PlayfieldPaints.band(color);
+      if (skin == ObjectShape.rounded) {
+        final double h = rect.height;
         canvas.drawRect(
-          Rect.fromLTWH(rect.left + band * i, rect.top, band + 1, rect.height),
-          PlayfieldPaints.fill(ObjectColor.values[i]),
+          Rect.fromLTWH(rect.left, rect.top + h * 0.22, rect.width, h * 0.1),
+          band,
+        );
+        canvas.drawRect(
+          Rect.fromLTWH(rect.left, rect.top + h * 0.66, rect.width, h * 0.12),
+          band,
+        );
+      } else {
+        final double r = rect.shortestSide;
+        canvas.drawCircle(
+          rect.center + Offset(-r * 0.24, r * 0.2),
+          r * 0.11,
+          band,
+        );
+        canvas.drawCircle(
+          rect.center + Offset(r * 0.26, -r * 0.18),
+          r * 0.08,
+          band,
+        );
+        canvas.drawCircle(
+          rect.center + Offset(r * 0.18, r * 0.28),
+          r * 0.06,
+          band,
         );
       }
       canvas.restore();
-      _star(_path..reset(), rect.center, rect.shortestSide * 0.3, 0.45);
-      canvas.drawPath(_path, _white);
-      return;
     }
-    canvas.drawPath(shape(rect, skin), PlayfieldPaints.shade(color));
-    canvas.drawPath(
-      shape(
-        Rect.fromLTRB(rect.left, rect.top, rect.right, rect.bottom - 4),
-        skin,
-      ),
-      PlayfieldPaints.fill(color),
-    );
     canvas.drawOval(
       Rect.fromLTWH(
-        rect.left + rect.width * 0.18,
+        rect.left + rect.width * 0.24,
         rect.top + rect.height * 0.12,
-        rect.width * 0.34,
-        rect.height * 0.2,
+        rect.width * 0.26,
+        rect.height * 0.16,
       ),
       PlayfieldPaints.gloss,
     );
-    symbol(canvas, rect.center, rect.shortestSide * 0.34, color);
-    if (kind == ObjectKind.chameleon) {
-      // A spinning dashed ring warns that the color will change.
-      final double r = rect.shortestSide / 2 + 6;
-      for (var i = 0; i < 8; i++) {
-        final double a = clock * 3 + i * math.pi / 4;
-        canvas.drawArc(
-          Rect.fromCircle(center: rect.center, radius: r),
-          a,
-          math.pi / 8,
-          false,
-          _dash,
-        );
-      }
-      if (alternate != null) {
-        canvas.drawCircle(
-          rect.topRight + const Offset(-4, 4),
-          rect.shortestSide * 0.16,
-          PlayfieldPaints.fill(alternate),
-        );
-      }
+    if (ringed) {
+      _ring(canvas, rect, color, back: false);
     }
-    if (kind == ObjectKind.coin) {
-      final Offset at = rect.topRight + const Offset(-2, 2);
+    symbol(canvas, rect.center, rect.shortestSide * 0.3, color);
+    if (kind == PlanetKind.coin && !coinTaken) {
+      // A gold moon orbiting the planet.
+      final double a = clock * 3.2;
+      final Offset at =
+          rect.center +
+          Offset(
+            math.cos(a) * rect.width * 0.62,
+            math.sin(a) * rect.height * 0.5,
+          );
       final double r = rect.shortestSide * 0.2;
       canvas.drawCircle(at, r, _gold);
       canvas.drawCircle(at, r, _goldEdge);
@@ -995,411 +919,90 @@ abstract final class ObjectArt {
     }
   }
 
-  static void _drawBomb(Canvas canvas, Rect rect, double clock) {
+  /// Half of a tilted planet ring. The back half goes under the body.
+  static void _ring(
+    Canvas canvas,
+    Rect rect,
+    ObjectColor color, {
+    required bool back,
+  }) {
+    final Rect oval = Rect.fromCenter(
+      center: rect.center,
+      width: rect.width * 1.42,
+      height: rect.height * 0.42,
+    );
+    canvas.save();
+    canvas.translate(rect.center.dx, rect.center.dy);
+    canvas.rotate(-0.32);
+    canvas.translate(-rect.center.dx, -rect.center.dy);
+    final Paint ring = PlayfieldPaints.ring(color)
+      ..strokeWidth = math.max(2.5, rect.height * 0.07);
+    canvas.drawArc(oval, back ? math.pi : 0, math.pi, false, ring);
+    canvas.restore();
+  }
+
+  static final Path _rock = Path();
+  static final Paint _flame = Paint();
+  static final Paint _crater = Paint()..color = const Color(0x55000000);
+
+  /// The meteor: a tumbling rock with a burning tail. Never tap it.
+  static void meteor(Canvas canvas, Rect rect, double clock) {
     final double r = rect.shortestSide / 2;
     final Offset c = rect.center;
-    canvas.drawCircle(c + const Offset(0, 5), r, PlayfieldPaints.shadow);
-    canvas.drawCircle(c, r, _bomb);
-    canvas.drawCircle(c + Offset(-r * 0.35, -r * 0.35), r * 0.22, _bombShine);
     final double pulse = 0.5 + 0.5 * math.sin(clock * 14);
+    // Burning tail behind the fall (above the rock).
+    for (var i = 0; i < 3; i++) {
+      final double spread = r * (0.95 - i * 0.25);
+      final double length = r * (2.2 - i * 0.45) * (0.85 + 0.15 * pulse);
+      _flame.color = <Color>[
+        PlayfieldPalette.coral.withValues(alpha: 0.55),
+        const Color(0xFFFF9F1C).withValues(alpha: 0.7),
+        PlayfieldPalette.gold.withValues(alpha: 0.85),
+      ][i];
+      final Path tail = Path()
+        ..moveTo(c.dx - spread, c.dy)
+        ..quadraticBezierTo(
+          c.dx - spread * 0.4,
+          c.dy - length * 0.6,
+          c.dx,
+          c.dy - length,
+        )
+        ..quadraticBezierTo(
+          c.dx + spread * 0.4,
+          c.dy - length * 0.6,
+          c.dx + spread,
+          c.dy,
+        )
+        ..close();
+      canvas.drawPath(tail, _flame);
+    }
+    canvas.drawCircle(c + const Offset(0, 5), r, PlayfieldPaints.shadow);
+    // Lumpy rock outline that slowly tumbles.
+    final Path rock = _rock..reset();
+    const int points = 9;
+    for (var i = 0; i < points; i++) {
+      final double a = clock * 1.4 + i * math.pi * 2 / points;
+      final double bump = 0.84 + 0.16 * math.sin(i * 2.7 + 1.3);
+      final Offset p = c + Offset(math.cos(a), math.sin(a)) * r * bump;
+      if (i == 0) {
+        rock.moveTo(p.dx, p.dy);
+      } else {
+        rock.lineTo(p.dx, p.dy);
+      }
+    }
+    rock.close();
+    canvas.drawPath(rock, _bomb);
+    canvas.drawCircle(c + Offset(-r * 0.3, r * 0.25), r * 0.2, _crater);
+    canvas.drawCircle(c + Offset(r * 0.32, -r * 0.2), r * 0.14, _crater);
+    canvas.drawCircle(c + Offset(-r * 0.35, -r * 0.35), r * 0.16, _bombShine);
     _danger.color = PlayfieldPalette.coral.withValues(alpha: 0.4 + 0.6 * pulse);
     canvas.drawCircle(c, r + 4, _danger);
-    final Offset top = c + Offset(r * 0.5, -r * 0.8);
-    canvas.drawLine(top, top + Offset(r * 0.3, -r * 0.35), _fuse);
-    canvas.drawCircle(top + Offset(r * 0.3, -r * 0.35), 3 + 2 * pulse, _spark);
     // An X: do not tap.
     final double x = r * 0.36;
     _fuse.color = PlayfieldPalette.cream;
     canvas.drawLine(c + Offset(-x, -x), c + Offset(x, x), _fuse);
     canvas.drawLine(c + Offset(x, -x), c + Offset(-x, x), _fuse);
     _fuse.color = const Color(0xFFB98A5A);
-  }
-}
-
-class _BeltObjects extends Component with HasGameReference<OrbitaPlayfield> {
-  _BeltObjects() : super(priority: 1);
-
-  @override
-  void render(Canvas canvas) {
-    final PlayfieldLayout layout = game.layout;
-    final Round round = game.round;
-    if (layout.beltHeight <= 1 || round.objects.isEmpty) {
-      return;
-    }
-    canvas.save();
-    canvas.translate(game.shakeOffset, 0);
-    final BeltObject? lead = round.lead;
-    for (final BeltObject object in round.objects) {
-      if (!identical(object, lead)) {
-        _drawObject(canvas, layout, round, object, isLead: false);
-      }
-    }
-    if (lead != null) {
-      _drawObject(canvas, layout, round, lead, isLead: true);
-    }
-    canvas.restore();
-  }
-
-  void _drawObject(
-    Canvas canvas,
-    PlayfieldLayout layout,
-    Round round,
-    BeltObject object, {
-    required bool isLead,
-  }) {
-    final double width = layout.objectSize;
-    final double height = width * 0.8;
-    final Rect lane = game.laneRect(object.lane);
-    final Offset center = Offset(
-      lane.center.dx,
-      layout.objectCenterY(object.position, round.config.beltLength),
-    );
-    final double scale = game._objectScale(object.id);
-    final Rect rect = Rect.fromCenter(
-      center: center,
-      width: width * scale,
-      height: height * scale,
-    );
-    if (isLead) {
-      final double pulse = 0.5 + 0.5 * math.sin(game.clock * 9);
-      PlayfieldPaints.leadRing.color = PlayfieldPalette.cream.withValues(
-        alpha: 0.55 + 0.45 * pulse,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          rect.inflate(7 + 2 * pulse),
-          Radius.circular(rect.height * 0.4),
-        ),
-        PlayfieldPaints.leadRing,
-      );
-    }
-    ObjectArt.draw(
-      canvas,
-      rect,
-      game.presentation.objectShape,
-      object.color,
-      object.kind,
-      alternate: object.switched ? null : object.alternateColor,
-      clock: game.clock,
-    );
-  }
-}
-
-class _ColorBin extends PositionComponent
-    with TapCallbacks, HasGameReference<OrbitaPlayfield> {
-  _ColorBin(this.color) : super(priority: 10, anchor: Anchor.topLeft);
-
-  final ObjectColor color;
-  final Paint _top = Paint();
-  final Paint _flash = Paint();
-
-  @override
-  bool containsLocalPoint(Vector2 point) {
-    if (size.x < 8 || color.index >= game.round.activeColors) {
-      return false;
-    }
-    return super.containsLocalPoint(point);
-  }
-
-  @override
-  void onTapDown(TapDownEvent event) {
-    game.pressContainer(event.pointerId, color);
-  }
-
-  @override
-  void onTapUp(TapUpEvent event) {
-    game.releasePointer(event.pointerId);
-  }
-
-  @override
-  void onTapCancel(TapCancelEvent event) {
-    game.releasePointer(event.pointerId);
-  }
-
-  @override
-  void render(Canvas canvas) {
-    if (size.x <= 4 || size.y <= 4) {
-      return;
-    }
-    final double bump = game.binBump(color);
-    final double squashY = 1 - 0.1 * bump;
-    final double stretchX = 1 + 0.05 * bump;
-    canvas.save();
-    canvas.translate(size.x / 2, size.y);
-    canvas.scale(stretchX, squashY);
-    if (game.swapPending(color) && !game.reduceMotion) {
-      // A nervous wobble: this container is about to move.
-      canvas.rotate(math.sin(game.clock * 26) * 0.05);
-    }
-    canvas.translate(-size.x / 2, -size.y);
-
-    const double lip = 7;
-    final Radius radius = Radius.circular(size.y * 0.24);
-    final RRect base = RRect.fromRectAndRadius(
-      Rect.fromLTWH(0, lip, size.x, size.y - lip),
-      radius,
-    );
-    final RRect body = RRect.fromRectAndRadius(
-      Rect.fromLTWH(0, 0, size.x, size.y - lip),
-      radius,
-    );
-    canvas.drawRRect(base.shift(const Offset(0, 4)), PlayfieldPaints.shadow);
-    canvas.drawRRect(base, PlayfieldPaints.shade(color));
-    canvas.drawRRect(body, PlayfieldPaints.fill(color));
-    _top.color = PlayfieldPalette.light(color).withValues(alpha: 0.5);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(6, 4, size.x - 12, (size.y - lip) * 0.22),
-        Radius.circular(size.y * 0.12),
-      ),
-      _top,
-    );
-    final bool slim = game.presentation.containerLook == ContainerLook.slim;
-    final double mouthHeight = slim ? size.y * 0.12 : size.y * 0.2;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(10, 10, size.x - 20, mouthHeight),
-        Radius.circular(mouthHeight / 2),
-      ),
-      PlayfieldPaints.mouth,
-    );
-    if (slim) {
-      canvas.drawRRect(body, PlayfieldPaints.slimRim);
-    }
-    final double symbolSize = math.min(size.x, size.y) * 0.3;
-    ObjectArt.symbol(
-      canvas,
-      Offset(
-        size.x / 2,
-        10 + mouthHeight + (size.y - lip - 10 - mouthHeight) / 2,
-      ),
-      symbolSize,
-      color,
-    );
-    if (game.binPositive(color)) {
-      canvas.drawRRect(body, PlayfieldPaints.positiveFlash);
-    } else if (game.binNegative(color)) {
-      _flash.color = const Color(0x99000000);
-      canvas.drawRRect(body, _flash);
-    }
-    canvas.restore();
-  }
-}
-
-/// Pulsing ring over the container the lead object needs. First round only.
-class _Guide extends Component with HasGameReference<OrbitaPlayfield> {
-  _Guide() : super(priority: 30);
-
-  final Paint _ring = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 4;
-  final Paint _dot = Paint();
-
-  @override
-  void render(Canvas canvas) {
-    if (!game.guide || game.round.isGameOver || game.round.isPaused) {
-      return;
-    }
-    final BeltObject? lead = game.round.lead;
-    if (lead == null || lead.kind == ObjectKind.bomb) {
-      return;
-    }
-    final BinFrame frame = game.binFrameFor(lead.color);
-    if (frame.width < 8) {
-      return;
-    }
-    final double t = (game.clock * 1.4) % 1;
-    _ring.color = PlayfieldPalette.cream.withValues(alpha: 1 - t);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        frame.rect.inflate(3 + 10 * t),
-        Radius.circular(frame.height * 0.24 + 6),
-      ),
-      _ring,
-    );
-    // A bobbing arrow above the container.
-    _dot.color = PlayfieldPalette.cream;
-    final double bob = math.sin(game.clock * 7) * 5;
-    final double cx = frame.centerX;
-    final double tip = frame.top - 6 + bob;
-    final Path arrow = Path()
-      ..moveTo(cx, tip)
-      ..lineTo(cx + 14, tip - 16)
-      ..lineTo(cx + 5, tip - 16)
-      ..lineTo(cx + 5, tip - 30)
-      ..lineTo(cx - 5, tip - 30)
-      ..lineTo(cx - 5, tip - 16)
-      ..lineTo(cx - 14, tip - 16)
-      ..close();
-    canvas.drawPath(arrow, _dot);
-  }
-}
-
-/// Warning over two containers that are about to trade places: a bright
-/// outline on both and a two-headed arc between them that fills up as the
-/// moment nears. Static, apart from the fill, when motion is reduced.
-class _SwapCue extends Component with HasGameReference<OrbitaPlayfield> {
-  _SwapCue() : super(priority: 25);
-
-  final Paint _outline = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 4;
-  final Paint _arc = Paint()
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 5
-    ..strokeCap = StrokeCap.round;
-  final Paint _fill = Paint()
-    ..color = PlayfieldPalette.gold
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 5
-    ..strokeCap = StrokeCap.round;
-  final Paint _head = Paint()..color = PlayfieldPalette.cream;
-  TextPainter? _label;
-
-  @override
-  void render(Canvas canvas) {
-    final Round round = game.round;
-    final (ObjectColor, ObjectColor)? pending = round.pendingSwap;
-    if (pending == null || round.isGameOver || round.isPaused) {
-      return;
-    }
-    BinFrame a = game.binFrameFor(pending.$1);
-    BinFrame b = game.binFrameFor(pending.$2);
-    if (a.width < 8 || b.width < 8) {
-      return;
-    }
-    if (b.left < a.left) {
-      final BinFrame swap = a;
-      a = b;
-      b = swap;
-    }
-    final double pulse = game.reduceMotion
-        ? 1
-        : 0.5 + 0.5 * math.sin(game.clock * 12);
-    _outline.color = PlayfieldPalette.cream.withValues(
-      alpha: 0.55 + 0.45 * pulse,
-    );
-    for (final BinFrame frame in <BinFrame>[a, b]) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          frame.rect.inflate(4),
-          Radius.circular(frame.height * 0.24 + 4),
-        ),
-        _outline,
-      );
-    }
-
-    final double y = a.top - 6;
-    final double rise = math.min(48, (b.centerX - a.centerX) * 0.32);
-    final Offset start = Offset(a.centerX, y);
-    final Offset end = Offset(b.centerX, y);
-    final Path arc = Path()
-      ..moveTo(start.dx, start.dy)
-      ..quadraticBezierTo(
-        (start.dx + end.dx) / 2,
-        y - rise * 2,
-        end.dx,
-        end.dy,
-      );
-    _arc.color = PlayfieldPalette.cream.withValues(alpha: 0.85);
-    canvas.drawPath(arc, _arc);
-    // The arc fills from both ends toward the middle as the swap nears.
-    final double warning = round.config.swapWarningSeconds;
-    final double progress = (1 - round.swapWarningLeft / warning).clamp(
-      0.0,
-      1.0,
-    );
-    for (final ui.PathMetric metric in arc.computeMetrics()) {
-      final double half = metric.length / 2 * progress;
-      canvas.drawPath(metric.extractPath(0, half), _fill);
-      canvas.drawPath(
-        metric.extractPath(metric.length - half, metric.length),
-        _fill,
-      );
-    }
-    _arrowHead(canvas, start);
-    _arrowHead(canvas, end);
-
-    final TextPainter label = _label ??= TextPainter(
-      text: TextSpan(
-        text: game.labels.swap,
-        style: const TextStyle(
-          color: PlayfieldPalette.cream,
-          fontSize: 16,
-          fontWeight: FontWeight.w900,
-          shadows: <Shadow>[
-            Shadow(
-              color: Color(0xAA000000),
-              offset: Offset(0, 2),
-              blurRadius: 4,
-            ),
-          ],
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    label.paint(
-      canvas,
-      Offset(
-        (start.dx + end.dx) / 2 - label.width / 2,
-        y - rise - label.height - 4,
-      ),
-    );
-  }
-
-  void _arrowHead(Canvas canvas, Offset tip) {
-    const double s = 9;
-    final Path head = Path()
-      ..moveTo(tip.dx, tip.dy + 4)
-      ..lineTo(tip.dx - s, tip.dy - s)
-      ..lineTo(tip.dx + s, tip.dy - s)
-      ..close();
-    canvas.drawPath(head, _head);
-  }
-}
-
-class _FlyingObject extends Component
-    with HasGameReference<OrbitaPlayfield>, _Transient {
-  _FlyingObject({
-    required this.from,
-    required this.to,
-    required this.size,
-    required this.color,
-    required this.onArrive,
-  }) : super(priority: 15);
-
-  final Offset from;
-  final Offset to;
-  final double size;
-  final ObjectColor color;
-  final VoidCallback onArrive;
-  double _age = 0;
-  static const double _life = 0.16;
-
-  @override
-  void update(double dt) {
-    super.update(dt);
-    _age += dt;
-    if (_age >= _life) {
-      onArrive();
-      removeFromParent();
-    }
-  }
-
-  @override
-  void render(Canvas canvas) {
-    final double t = (_age / _life).clamp(0.0, 1.0);
-    final double eased = t * t;
-    final Offset at =
-        Offset.lerp(from, to, eased)! + Offset(0, -24 * math.sin(t * math.pi));
-    final double s = size * (1 - 0.45 * t);
-    ObjectArt.draw(
-      canvas,
-      Rect.fromCenter(center: at, width: s, height: s * 0.8),
-      game.presentation.objectShape,
-      color,
-      ObjectKind.normal,
-    );
   }
 }
 

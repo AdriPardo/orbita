@@ -106,7 +106,7 @@ void syncAmbientMotion(
   _syncMotion(controller, AmbientMotion.allowed(context), reverse: reverse);
 }
 
-/// Night gradient with slow floating shapes in the sorting colors.
+/// Night-sky gradient with drifting stars and faint ringed planets.
 class NightBackground extends StatefulWidget {
   const NightBackground({required this.child, this.shapes = 9, super.key});
 
@@ -178,46 +178,50 @@ class _FloatingShapes extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final math.Random random = math.Random(7);
     final double t = animation.value;
+    // A slow starfield drifting down, as if the screen climbed through space.
+    final math.Random stars = math.Random(11);
+    for (var i = 0; i < 70; i++) {
+      final double sx = stars.nextDouble() * size.width;
+      final double depth = 0.3 + stars.nextDouble() * 0.7;
+      final double sy =
+          ((stars.nextDouble() + t * depth * 0.6) % 1.0) * size.height;
+      final double twinkle =
+          0.35 + 0.45 * (0.5 + 0.5 * math.sin(t * math.pi * 8 + i));
+      _paint.color = Colors.white.withValues(alpha: twinkle * depth);
+      canvas.drawCircle(Offset(sx, sy), 0.6 + depth * 1.2, _paint);
+    }
+    // Faint ringed planets floating by.
+    final math.Random random = math.Random(7);
     for (var i = 0; i < count; i++) {
       final Color color = OrbitaColors.sorting[i % OrbitaColors.sorting.length];
       final double baseX = random.nextDouble();
       final double baseY = random.nextDouble();
-      final double radius = 10 + random.nextDouble() * 26;
+      final double radius = 10 + random.nextDouble() * 22;
       final double speed = 0.5 + random.nextDouble();
       final double phase = random.nextDouble() * math.pi * 2;
       final double y =
           ((baseY - t * speed * 0.5) % 1.0) * (size.height + 120) - 60;
       final double x =
           baseX * size.width + math.sin(t * math.pi * 2 * speed + phase) * 18;
-      _paint.color = color.withValues(alpha: 0.13);
-      final double angle = t * math.pi * 2 * (i.isEven ? 1 : -1) + phase;
       canvas.save();
       canvas.translate(x, y);
-      canvas.rotate(angle);
-      switch (i % 3) {
-        case 0:
-          canvas.drawCircle(Offset.zero, radius, _paint);
-        case 1:
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(
-              Rect.fromCenter(
-                center: Offset.zero,
-                width: radius * 1.8,
-                height: radius * 1.8,
-              ),
-              Radius.circular(radius * 0.4),
-            ),
-            _paint,
-          );
-        default:
-          final Path p = Path()
-            ..moveTo(0, -radius)
-            ..lineTo(radius, radius * 0.8)
-            ..lineTo(-radius, radius * 0.8)
-            ..close();
-          canvas.drawPath(p, _paint);
+      _paint.color = color.withValues(alpha: 0.14);
+      canvas.drawCircle(Offset.zero, radius, _paint);
+      if (i.isEven) {
+        canvas.rotate(-0.35 + math.sin(t * math.pi * 2 + phase) * 0.08);
+        final Paint ring = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = radius * 0.16
+          ..color = color.withValues(alpha: 0.16);
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: Offset.zero,
+            width: radius * 3.2,
+            height: radius * 0.9,
+          ),
+          ring,
+        );
       }
       canvas.restore();
     }

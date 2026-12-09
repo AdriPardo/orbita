@@ -138,8 +138,39 @@ class SplashPainter extends CustomPainter {
     }
   }
 
+  static final List<double> _stars = () {
+    final math.Random random = math.Random(11);
+    return <double>[
+      for (var i = 0; i < 140 * 4; i++) random.nextDouble(),
+    ];
+  }();
+
   void _paintBackground(Canvas canvas, Size size, Offset c, double u) {
     canvas.drawRect(Offset.zero & size, Paint()..color = OrbitaColors.inkDeep);
+    // A starfield that rushes out from the center at the start.
+    final double warp = 1 - _easeOut(_seg(t, 0, 0.5));
+    final Paint star = Paint();
+    for (var i = 0; i < _stars.length; i += 4) {
+      final Offset at = Offset(
+        _stars[i] * size.width,
+        _stars[i + 1] * size.height,
+      );
+      final Offset from = c + (at - c) * (1 - warp * 0.8);
+      final double twinkle =
+          0.5 + 0.5 * math.sin(loop * 2 * math.pi * 2 + _stars[i + 3] * 9);
+      star.color = const Color(
+        0xFFFFF8EC,
+      ).withValues(alpha: (0.25 + 0.55 * twinkle) * (1 - warp * 0.5));
+      final double r = 0.6 + _stars[i + 2] * 1.6;
+      if (warp > 0.05) {
+        star
+          ..strokeWidth = r
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(from, from + (from - c) * 0.12 * warp, star);
+      } else {
+        canvas.drawCircle(from, r, star);
+      }
+    }
     final double glow = _easeOut(_seg(t, 0.1, SplashBeats.impact + 0.08));
     final double pulse = 0.5 + 0.5 * math.sin(loop * 2 * math.pi);
     final double radius = u * (0.35 + 0.45 * glow + 0.04 * pulse);
@@ -194,13 +225,25 @@ class SplashPainter extends CustomPainter {
 
   /// Point on ribbon [i] at [s] (0..1 along the ribbon).
   Offset _ribbonPoint(int i, double s, Offset c, double u, double settle) {
+    // Each dot falls into its own orbit around the word, like planets
+    // around a star. Odd orbits turn the other way.
     final double base = -math.pi / 2 + i * 2 * math.pi / 5;
-    final double theta = base + s * 2 * math.pi * 0.92;
-    final double wave =
-        math.sin(5 * theta + i * 1.3 + loop * 2 * math.pi) *
-        (0.045 + 0.02 * settle);
-    final double r = u * (0.32 + wave);
-    final Offset ring = c + Offset(math.cos(theta), math.sin(theta)) * r;
+    final double dir = i.isEven ? 1 : -1;
+    final double theta =
+        base + dir * (s * 2 * math.pi * 0.92 + settle * loop * 2 * math.pi);
+    final double r = u * (0.2 + i * 0.045);
+    // Orbits are tilted ellipses so the system reads as 3D.
+    final double tilt = -0.35 + i * 0.12;
+    final Offset local = Offset(
+      math.cos(theta) * r,
+      math.sin(theta) * r * (0.42 + 0.06 * i),
+    );
+    final Offset ring =
+        c +
+        Offset(
+          local.dx * math.cos(tilt) - local.dy * math.sin(tilt),
+          local.dx * math.sin(tilt) + local.dy * math.cos(tilt),
+        );
     // The first stretch leaves from the dot's row position so the ribbon
     // grows out of the dot.
     final Offset start = _rowPosition(i, c, u);
@@ -242,7 +285,7 @@ class SplashPainter extends CustomPainter {
         }
       }
       final Color color = SplashArt.ribbons[i];
-      final double width = u * 0.034;
+      final double width = u * 0.012;
       canvas.drawPath(
         path,
         Paint()

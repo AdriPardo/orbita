@@ -43,11 +43,10 @@ void main() {
     }, hasLength(3));
   });
 
-  test('phase 1 round scores 10 and starts with 3 lives', () {
+  test('a landing scores 10 and a round starts with 3 lives', () {
     const RoundConfig config = RoundConfig();
-    expect(config.pointsPerCorrect, 10);
+    expect(config.pointsPerLanding, 10);
     expect(config.startingLives, 3);
-    expect(config.beltSpeed, greaterThan(0));
-    expect(config.spawnInterval, greaterThan(0));
+    expect(config.shipSpeed, greaterThan(0));
   });
 }

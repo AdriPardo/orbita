@@ -12,14 +12,16 @@ require_relative "asc_key"
 
 TEAM_ID = "2Q5F3SY9XM"
 BUNDLE_ID = "com.orbitaapp.game"
-ASC_APP_ID = "6841817894"
-# "ORBITA" alone is already used by another App Store app. Each locale needs
-# its own unique store name (30 characters max). The on-device name stays ORBITA.
+# The App Store Connect app is found by BUNDLE_ID. Set the ASC_APP_ID secret
+# only to pin it; never reuse another game's id here.
+ASC_APP_ID = ENV["ASC_APP_ID"].to_s.strip.empty? ? nil : ENV["ASC_APP_ID"].strip
+# Each locale needs its own unique store name (30 characters max). The
+# on-device name stays ORBITA.
 STORE_NAMES = {
-  "en-US" => "ORBITA: One More Round",
-  "es-ES" => "ORBITA: Otra ronda"
+  "en-US" => "ORBITA: Space Hop",
+  "es-ES" => "ORBITA: Salta de órbita"
 }.freeze
-MARKETING_VERSION = "1.0.5"
+MARKETING_VERSION = "1.0.0"
 
 def repo_root
   candidate = File.expand_path("../..", __dir__)

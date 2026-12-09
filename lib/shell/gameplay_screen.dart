@@ -11,7 +11,6 @@ import 'package:orbita/progression/boosters.dart';
 import 'package:orbita/progression/missions.dart';
 import 'package:orbita/progression/player_progress.dart';
 import 'package:orbita/progression/player_save.dart';
-import 'package:orbita/rules/difficulty.dart';
 import 'package:orbita/rules/object_color.dart';
 import 'package:orbita/rules/round.dart';
 import 'package:orbita/rules/round_config.dart';
@@ -41,26 +40,14 @@ class GameplayArgs {
   final GameMode mode;
 }
 
-/// The opening of a first-ever round: slower, scripted, with the schedule
-/// pushed back so the player learns the verb before anything new appears.
+/// The opening of a first-ever round: a slower ship, and the first novelty
+/// pushed back so the player learns the one verb (tap to jump) first.
 RoundConfig tutorialConfig() {
   return RoundConfig(
-    beltSpeed: 0.22,
-    spawnInterval: 1.8,
-    difficultySteps: <DifficultyStep>[
-      DifficultyStep(atSeconds: 14, beltSpeed: 0.28),
-      DifficultyStep(atSeconds: 20, spawnInterval: 1.4),
-      for (final DifficultyStep step in defaultDifficultySteps)
-        DifficultyStep(
-          atSeconds: step.atSeconds + 20,
-          beltSpeed: step.beltSpeed,
-          spawnInterval: step.spawnInterval,
-          colors: step.colors,
-          lanes: step.lanes,
-          wave: step.wave,
-          unlock: step.unlock,
-          swaps: step.swaps,
-        ),
+    shipSpeed: 0.38,
+    novelties: <NoveltyStep>[
+      for (final NoveltyStep step in defaultNoveltySteps)
+        NoveltyStep(step.novelty, landings: step.landings + 6),
     ],
   );
 }
@@ -113,8 +100,6 @@ class _GameplayScreenState extends State<GameplayScreen>
   int _seenEvent = 0;
   int _seenMilestones = 0;
   int _seenUnlock = 0;
-  int _seenSwapWarning = 0;
-  int _seenSwap = 0;
   bool _seenFever = false;
   RoundSettlement? _settlement;
   _Notice? _notice;
@@ -170,14 +155,6 @@ class _GameplayScreenState extends State<GameplayScreen>
       ),
       GameMode.endless when _tutorial => Round(
         config: tutorialConfig(),
-        scriptedColors: const <ObjectColor>[
-          ObjectColor.red,
-          ObjectColor.blue,
-          ObjectColor.yellow,
-          ObjectColor.blue,
-          ObjectColor.red,
-          ObjectColor.yellow,
-        ],
         knownNovelties: known,
       ),
       GameMode.endless => Round(
@@ -198,7 +175,6 @@ class _GameplayScreenState extends State<GameplayScreen>
         fever: s.fever,
         dodged: s.dodged,
         coin: s.coinPlus,
-        swap: s.swapCue,
       ),
     );
     game.guide = _tutorial;
@@ -332,16 +308,6 @@ class _GameplayScreenState extends State<GameplayScreen>
       _seenUnlock = snapshot.unlockSerial;
       _announce(services, snapshot);
     }
-    if (snapshot.swapWarningSerial > _seenSwapWarning) {
-      _seenSwapWarning = snapshot.swapWarningSerial;
-      // Heard and felt, so the warning works without looking at the bins.
-      services.audio.play(AudioCue.unlock, rate: 1.25);
-      services.haptics.fire(HapticCue.milestone);
-    }
-    if (snapshot.swapSerial > _seenSwap) {
-      _seenSwap = snapshot.swapSerial;
-      services.haptics.fire(HapticCue.heavy);
-    }
     if (snapshot.milestonesReached > _seenMilestones) {
       _seenMilestones = snapshot.milestonesReached;
       services.analytics.track(
@@ -436,88 +402,20 @@ class _GameplayScreenState extends State<GameplayScreen>
     // Each novelty gets its banner once, ever.
     services.progress.firstTimeTip(noveltyTip(key));
     final Strings s = Strings.of(context);
-    final _Splash? splash = switch (snapshot.lastUnlock) {
-      RoundUnlock.color => _Splash(
-        headline: s.splashNewColor,
-        title: s
-            .colorName(ObjectColor.values[snapshot.activeColors - 1])
-            .toUpperCase(),
-        color: OrbitaColors.sorting[snapshot.activeColors - 1],
-        icon: Icons.add_rounded,
-      ),
-      RoundUnlock.lane => _Splash(
-        headline: s.splashNewBelt,
-        title: s.beltCount(snapshot.lanes).toUpperCase(),
-        color: OrbitaColors.sky,
-        icon: Icons.view_column_rounded,
-      ),
-      RoundUnlock.wave => _Splash(
-        headline: s.splashWave,
-        title: s.waveCount(_game?.round.wave ?? 2).toUpperCase(),
-        color: OrbitaColors.sun,
-        icon: Icons.dynamic_feed_rounded,
-      ),
-      RoundUnlock.swap => _Splash(
-        headline: s.splashSwap,
-        title: s.swapTitle.toUpperCase(),
-        color: OrbitaColors.coral,
-        icon: Icons.swap_horiz_rounded,
-      ),
-      _ => null,
-    };
-    if (splash != null) {
-      services.audio.play(AudioCue.unlock);
-      services.haptics.fire(HapticCue.milestone);
-      _splashTimer?.cancel();
-      setState(() {
-        _splash = splash;
-        _splashSerial += 1;
-      });
-      final bool firstExtraBelt =
-          snapshot.lastUnlock == RoundUnlock.lane && snapshot.lanes == 2;
-      final bool firstSwaps = snapshot.lastUnlock == RoundUnlock.swap;
-      _splashTimer = Timer(const Duration(milliseconds: 2400), () {
-        if (!mounted) {
-          return;
-        }
-        setState(() => _splash = null);
-        if (firstExtraBelt && services.progress.firstTimeTip('belts')) {
-          // The tip waits for the splash so the two do not overlap.
-          _showNotice(
-            _Notice(
-              icon: Icons.view_column_rounded,
-              title: s.beltCount(2),
-              body: s.newBeltHint,
-              color: OrbitaColors.sky,
-            ),
-            seconds: 4.5,
-          );
-        } else if (firstSwaps && services.progress.firstTimeTip('swaps')) {
-          _showNotice(
-            _Notice(
-              icon: Icons.swap_horiz_rounded,
-              title: s.swapTitle,
-              body: s.swapHint,
-              color: OrbitaColors.coral,
-            ),
-            seconds: 5,
-          );
-        }
-      });
-      return;
-    }
     final _Notice? notice = switch (snapshot.lastUnlock) {
       RoundUnlock.kind when snapshot.lastUnlockedKind != null => _Notice(
         icon: switch (snapshot.lastUnlockedKind!) {
-          ObjectKind.bomb => Icons.dangerous_rounded,
-          ObjectKind.wild => Icons.auto_awesome_rounded,
-          ObjectKind.chameleon => Icons.change_circle_rounded,
-          ObjectKind.coin => Icons.monetization_on_rounded,
-          ObjectKind.normal => Icons.circle,
+          Novelty.meteor => Icons.dangerous_rounded,
+          Novelty.drifting => Icons.swap_horiz_rounded,
+          Novelty.unstable => Icons.local_fire_department_rounded,
+          Novelty.coin => Icons.monetization_on_rounded,
+          Novelty.tight => Icons.motion_photos_on_rounded,
         },
         title: s.kindTitle(snapshot.lastUnlockedKind!),
         body: s.kindBody(snapshot.lastUnlockedKind!),
-        color: snapshot.lastUnlockedKind == ObjectKind.bomb
+        color:
+            snapshot.lastUnlockedKind == Novelty.meteor ||
+                snapshot.lastUnlockedKind == Novelty.unstable
             ? OrbitaColors.coral
             : OrbitaColors.sun,
       ),
@@ -528,7 +426,24 @@ class _GameplayScreenState extends State<GameplayScreen>
     }
     services.audio.play(AudioCue.unlock);
     services.haptics.fire(HapticCue.milestone);
-    _showNotice(notice, seconds: 3.6);
+    // A big splash while the sky stands still, then the one-line rule.
+    _splashTimer?.cancel();
+    setState(() {
+      _splash = _Splash(
+        headline: s.splashNew,
+        title: notice.title.toUpperCase(),
+        color: notice.color,
+        icon: notice.icon,
+      );
+      _splashSerial += 1;
+    });
+    _splashTimer = Timer(const Duration(milliseconds: 2000), () {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _splash = null);
+      _showNotice(notice, seconds: 3.6);
+    });
   }
 
   void _playEvent(OrbitaServices services, RoundSnapshot snapshot) {
@@ -595,8 +510,6 @@ class _GameplayScreenState extends State<GameplayScreen>
     _seenEvent = 0;
     _seenMilestones = 0;
     _seenUnlock = 0;
-    _seenSwapWarning = 0;
-    _seenSwap = 0;
     _seenFever = false;
     _splashTimer?.cancel();
     setState(() {
@@ -967,7 +880,7 @@ class _CountdownView extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox.expand(
       child: ColoredBox(
-        color: const Color(0x660B1028),
+        color: const Color(0x6604051A),
         child: Center(
           child: TweenAnimationBuilder<double>(
             key: ValueKey<int>(value),
@@ -996,7 +909,7 @@ class _CountdownView extends StatelessWidget {
   }
 }
 
-/// Big centered announcement for a new color, belt, or wave.
+/// Big centered announcement for something new in the sky.
 class _Splash {
   const _Splash({
     required this.headline,

@@ -1,351 +1,369 @@
 import 'dart:math';
 
-import 'package:orbita/rules/belt_object.dart';
-import 'package:orbita/rules/classification.dart';
 import 'package:orbita/rules/adaptive_pace.dart';
-import 'package:orbita/rules/difficulty.dart';
 import 'package:orbita/rules/object_color.dart';
 import 'package:orbita/rules/round_config.dart';
 import 'package:orbita/rules/round_event.dart';
 import 'package:orbita/rules/round_result.dart';
 import 'package:orbita/rules/round_transitions.dart';
-import 'package:orbita/rules/spawn_schedule.dart';
+import 'package:orbita/rules/space.dart';
 
 export 'package:orbita/rules/round_transitions.dart' show RoundStatus;
 
-/// One endless round.
+/// One endless round of Orbita.
 ///
-/// The lead object is the one closest to the classification end, measured as
-/// a fraction of the belt, across every lane. A container press classifies
-/// only that object. Reaching the end unresolved spends a life, the same as a
-/// wrong color, except for a bomb, which is supposed to leave. Either mistake
-/// clears the combo. At zero lives the round stops.
+/// The ship circles a planet. A tap launches it along the tangent; it flies
+/// straight until it enters the orbit of another planet, which catches it.
+/// Flying off the screen or too far, touching a meteor, or staying too long
+/// on an unstable star costs a life, and the ship comes back on a planet.
+/// At zero lives the round stops.
 ///
-/// Speed, spawn gap, active colors, lanes, special objects, and container
-/// swaps follow [RoundConfig.difficultySteps]. Paused time does not move
-/// objects, spawn, or change lives and score.
-///
-/// Containers are pressed by color, not by place. [binOrder] says where each
-/// color sits; once swaps are on, two containers trade places every so often
-/// after a warning of [RoundConfig.swapWarningSeconds].
+/// Speed grows forever. New things (coins, meteors, drifting planets,
+/// unstable stars, tight orbits) arrive one at a time, by landings, with at
+/// least [RoundConfig.noveltyGap] seconds between them. Paused time moves
+/// nothing.
 class Round {
   Round({
     this.config = const RoundConfig(),
     Random? random,
-    List<ObjectColor>? scriptedColors,
     Set<String>? knownNovelties,
   }) : _random = random ?? Random(),
        knownNovelties = knownNovelties ?? <String>{},
-       _scriptedColors = scriptedColors == null
-           ? null
-           : List<ObjectColor>.of(scriptedColors),
-       _schedule = SpawnSchedule(interval: config.spawnInterval),
-       _difficulty = DifficultyCursor(
-         beltSpeed: config.beltSpeed,
-         spawnInterval: config.spawnInterval,
-         steps: config.difficultySteps,
-         colors: config.openingColors.clamp(2, ObjectColor.values.length),
-         lanes: config.openingLanes.clamp(1, maxLanes),
-       ),
        _pace = AdaptivePace(config.pace),
-       _order = ObjectColor.values.sublist(
-         0,
-         config.openingColors.clamp(2, ObjectColor.values.length),
-       ),
-       score = 0,
-       lives = config.startingLives,
-       _status = RoundStatus.playing;
+       lives = config.startingLives {
+    _setUp();
+  }
 
   final RoundConfig config;
   final Random _random;
 
-  /// Novelties the player has already been shown a banner for, by
-  /// [noveltyKey]. Those arrive without stopping the belts; only the first
-  /// time ever gets the freeze and the banner. The round adds each key it
-  /// announces.
+  /// Novelty keys this player has seen before. Those join without a banner.
   final Set<String> knownNovelties;
-  final List<ObjectColor>? _scriptedColors;
-  final SpawnSchedule _schedule;
-  final DifficultyCursor _difficulty;
+
   AdaptivePace _pace;
-  final List<BeltObject> _objects = <BeltObject>[];
-  final List<ScoreMark> _scoreMarks = <ScoreMark>[];
 
-  /// Active colors in container order, left to right.
-  final List<ObjectColor> _order;
-  double _nextSwapAt = double.infinity;
-  double _swapsStartedAt = 0;
-  double _swapWarnUntil = -1;
-  (ObjectColor, ObjectColor)? _pendingSwap;
+  final List<Planet> planets = <Planet>[];
+  final List<Meteor> meteors = <Meteor>[];
+  late Ship ship;
 
-  /// Real playing time before which nothing new may arrive.
-  double _calmUntil = -1;
+  /// World y at the bottom of the view. Only moves up.
+  double cameraY = 0;
 
-  int score;
+  RoundStatus _status = RoundStatus.playing;
+  RoundStatus get status => _status;
+  bool get isGameOver => _status == RoundStatus.gameOver;
+  bool get isPaused => _status == RoundStatus.paused;
+
+  int score = 0;
   int lives;
-  RoundStatus _status;
-  int _nextId = 1;
-  int _scriptIndex = 0;
-  bool _started = false;
-
   int combo = 0;
   int bestCombo = 0;
-  int cleanStreak = 0;
-  int bestCleanStreak = 0;
   int mistakes = 0;
   int objectsSorted = 0;
   int perfectSorts = 0;
-  int bombsDodged = 0;
   int coinsCollected = 0;
+  int bombsDodged = 0;
   int feversReached = 0;
-  double elapsed = 0;
-  int eventSerial = 0;
   int milestonesReached = 0;
-  RoundEvent lastEvent = RoundEvent.none;
-  bool lastEventMilestone = false;
-  bool lastEventPerfect = false;
-  bool secondChanceUsed = false;
-  bool continueUsed = false;
-
-  /// Increments each time two containers trade places.
-  int swapSerial = 0;
-
-  /// Increments each time a swap is announced.
-  int swapWarningSerial = 0;
-
-  /// Increments each time the schedule adds a color, a lane, or a kind.
-  int unlockSerial = 0;
-  RoundUnlock lastUnlock = RoundUnlock.none;
-  ObjectKind? lastUnlockedKind;
-
-  /// [noveltyKey] of the latest unlock, or null.
-  String? lastUnlockKey;
-
-  /// True when the latest unlock was new to the player and deserves a
-  /// banner; false when it arrived quietly.
-  bool lastUnlockAnnounced = false;
-
-  final List<int> _sortedByColor = List<int>.filled(
-    ObjectColor.values.length,
-    0,
-  );
-
-  double _slowUntil = -1;
-  double _feverUntil = -1;
-  ObjectColor? _forcedColor;
-  ObjectKind? _forcedKind;
-  int _lastLane = 0;
-
-  RoundStatus get status => _status;
-
-  bool get isGameOver => _status == RoundStatus.gameOver;
-
-  bool get isPaused => _status == RoundStatus.paused;
-
-  bool get slowMotionActive => elapsed < _slowUntil;
-
-  double _freezeLeft = 0;
-  double _graceUntil = -1;
-
-  /// Lives lost so far, by cause.
   int livesLostToMisses = 0;
   int livesLostToWrongTaps = 0;
   int livesLostToBombs = 0;
+  final List<int> sortedByColor = List<int>.filled(
+    ObjectColor.values.length,
+    0,
+  );
+  final List<ScoreMark> _scoreMarks = <ScoreMark>[];
 
-  /// True while the belts stand still for a new color, belt, or wave.
+  double elapsed = 0;
+  double _freezeLeft = 0;
+  double _graceUntil = -1;
+  double _slowUntil = -1;
+  double _feverUntil = -1;
+  double _calmUntil = 0;
+  double _meteorClock = 0;
+  int _nextId = 0;
+
+  bool secondChanceUsed = false;
+  bool continueUsed = false;
+
+  int eventSerial = 0;
+  RoundEvent lastEvent = RoundEvent.none;
+  bool lastEventMilestone = false;
+  bool lastEventPerfect = false;
+
+  /// True when the last landing also took a gold moon.
+  bool lastEventCoin = false;
+
+  /// Points the last landing or dodge gave.
+  int lastPoints = 0;
+
+  /// Planet of the last landing or lost life, for effects.
+  int? lastPlanetId;
+
+  final Set<Novelty> unlocked = <Novelty>{};
+  int unlockSerial = 0;
+  RoundUnlock lastUnlock = RoundUnlock.none;
+  Novelty? lastUnlockedKind;
+  String? lastUnlockKey;
+  bool lastUnlockAnnounced = false;
+
   bool get frozen => _freezeLeft > 0;
-
-  /// Seconds of the current freeze left, or 0.
   double get freezeLeft => _freezeLeft;
-
+  bool get slowMotionActive => elapsed < _slowUntil;
   bool get feverActive => elapsed < _feverUntil;
-
-  /// Seconds of fever left, or 0.
   double get feverLeft => feverActive ? _feverUntil - elapsed : 0;
 
-  /// Speed of lane 0 right now, including slow motion.
-  double get beltSpeed {
-    final double scheduled =
-        _difficulty.beltSpeed *
-        speedMultiplier *
-        _pace.config.startSpeed *
-        _pace.speedFactor;
-    if (!slowMotionActive) {
-      return scheduled;
-    }
-    return scheduled * config.slowMotionFactor;
-  }
-
-  /// Speed of [lane] right now, including slow motion.
-  double laneSpeed(int lane) => beltSpeed * config.laneFactor(lane);
-
-  /// Scheduled speed, before the slow-motion factor.
-  double get scheduledBeltSpeed => _difficulty.beltSpeed;
-
-  /// How much faster than the opening the belts run now, from the endless
-  /// speed growth alone. 1 at the start, 2 after 200 s of schedule.
-  double get speedMultiplier => 1 + config.speedGrowth * _pace.clock;
-
-  /// Belt speed now as a multiple of a new player's opening speed: the
-  /// faster start times the endless growth, without slow motion or relief.
-  double get topSpeed => _pace.config.startSpeed * speedMultiplier;
-
-  /// Gap between spawns right now, including any relief after a mistake.
-  double get spawnInterval {
-    final double grown =
-        _difficulty.spawnInterval / (1 + config.gapGrowth * _pace.clock);
-    final double floor = min(
-      config.minSpawnInterval,
-      _difficulty.spawnInterval,
-    );
-    return max(floor, grown) * _pace.gapFactor;
-  }
-
-  /// Most objects that can arrive together, one per belt.
-  int get wave => min(_difficulty.wave, lanes);
-
-  /// How many colors (and containers) are active.
-  int get activeColors => _difficulty.colors;
-
-  /// The active colors, in declaration order.
-  List<ObjectColor> get colors =>
-      ObjectColor.values.sublist(0, _difficulty.colors);
-
-  /// The active colors in the order their containers stand, left to right.
-  /// Equal to [colors] until the first swap.
-  List<ObjectColor> get binOrder => List<ObjectColor>.unmodifiable(_order);
-
-  /// Place of [color]'s container, from 0 on the left, or -1 when inactive.
-  int slotOf(ObjectColor color) => _order.indexOf(color);
-
-  /// True once the schedule has turned container swaps on.
-  bool get swapsActive => _difficulty.swaps;
-
-  /// The two containers about to trade places, or null.
-  (ObjectColor, ObjectColor)? get pendingSwap => _pendingSwap;
-
-  /// Seconds left before the announced swap, or 0.
-  double get swapWarningLeft =>
-      _pendingSwap == null ? 0 : max(0, _swapWarnUntil - elapsed);
-
-  /// How many belts are running.
-  int get lanes => _difficulty.lanes;
-
-  /// Special kinds that may spawn now.
-  Set<ObjectKind> get unlockedKinds => _difficulty.unlocked;
-
-  /// Seconds of the difficulty schedule played, including any head start.
-  /// Equal to [elapsed] when the pace is fixed.
-  double get difficultyClock => _pace.clock;
-
-  /// How fast the schedule is playing right now, relative to real time.
-  double get pace => _pace.pace;
-
-  /// How many difficulty steps have been applied. Zero at the opening values.
-  int get difficultyStep => _difficulty.applied;
+  /// True for a short while after a lost life: the ship blinks and cannot
+  /// lose another one.
+  bool get shielded => elapsed < _graceUntil;
 
   int get multiplier => config.combos.multiplierFor(combo);
 
-  /// Correct sorts of [color] this round.
-  int sortedOf(ObjectColor color) => _sortedByColor[color.index];
+  /// Number of novelties already in this round.
+  int get difficultyStep => unlocked.length;
 
-  /// Objects currently on the belts, oldest spawn first.
-  ///
-  /// The list is live. Do not add, remove, or reorder it.
-  List<BeltObject> get objects => _objects;
+  /// Difficulty clock. Equal to [elapsed] when the pace is fixed.
+  double get difficultyClock => _pace.clock;
 
-  /// The object closest to the classification end, or null when empty.
-  ///
-  /// Equal positions defer to the older object (the smaller id).
-  BeltObject? get lead {
-    BeltObject? best;
-    for (final BeltObject object in _objects) {
-      if (best == null ||
-          object.position > best.position ||
-          (object.position == best.position && object.id < best.id)) {
-        best = object;
+  /// Endless growth alone: 1 at the start, 2 after about 170 s.
+  double get speedMultiplier => 1 + config.speedGrowth * _pace.clock;
+
+  /// Speed as a multiple of a new player's opening speed.
+  double get topSpeed => _pace.config.startSpeed * speedMultiplier;
+
+  /// Ship speed on an orbit right now, in screen widths per second.
+  double get shipSpeed {
+    final double base = config.shipSpeed * topSpeed * _pace.speedFactor;
+    return slowMotionActive ? base * config.slowMotionFactor : base;
+  }
+
+  double get _gapScale =>
+      min(config.maxGapScale, 1 + config.gapGrowth * _pace.clock);
+
+  /// Seconds an unstable star holds the ship right now.
+  double get unstableLimit => max(
+    config.minUnstableSeconds,
+    config.unstableSeconds / sqrt(speedMultiplier),
+  );
+
+  Planet? planetById(int? id) {
+    if (id == null) {
+      return null;
+    }
+    for (final Planet planet in planets) {
+      if (planet.id == id) {
+        return planet;
       }
     }
-    return best;
+    return null;
   }
 
-  /// Places the opening object and arms the spawn clock.
-  void begin() {
-    if (_started || isGameOver) {
-      return;
-    }
-    _started = true;
-    spawn();
+  /// The planet the ship circles, or null while it flies.
+  Planet? get home => planetById(ship.planetId);
+
+  // ---------------------------------------------------------------- set up
+
+  void _setUp() {
+    final Planet first = Planet(
+      id: _nextId++,
+      baseX: 0.5,
+      y: 0.42,
+      radius: 0.07,
+      orbit: 0.07 + config.orbitMargin + 0.02,
+      color: ObjectColor.values[_random.nextInt(ObjectColor.values.length)],
+    );
+    planets.add(first);
+    ship = Ship(planetId: first.id, angle: -pi / 2);
+    _placeOnOrbit();
+    _fillAhead();
   }
 
-  /// Starts a fresh round: 0 points, full lives, combo cleared, opening speed.
-  /// [pace] replaces the pace settings, so a new round can follow the player's
-  /// latest results.
+  /// New round in place: 0 points, full lives, a new sky.
   void restart({PaceConfig? pace}) {
-    if (pace != null) {
-      _pace = AdaptivePace(pace);
-    }
+    _pace = AdaptivePace(pace ?? _pace.config);
+    planets.clear();
+    meteors.clear();
+    cameraY = 0;
+    _status = RoundStatus.playing;
     score = 0;
     lives = config.startingLives;
-    _status = RoundStatus.playing;
-    _freezeLeft = 0;
-    _graceUntil = -1;
-    livesLostToMisses = 0;
-    livesLostToWrongTaps = 0;
-    livesLostToBombs = 0;
-    _objects.clear();
-    _scoreMarks.clear();
-    _schedule.reset(interval: config.spawnInterval);
-    _pace.reset();
-    _difficulty.reset(
-      beltSpeed: config.beltSpeed,
-      spawnInterval: config.spawnInterval,
-    );
-    _order
-      ..clear()
-      ..addAll(ObjectColor.values.sublist(0, _difficulty.colors));
-    _nextSwapAt = double.infinity;
-    _swapsStartedAt = 0;
-    _swapWarnUntil = -1;
-    _pendingSwap = null;
-    _calmUntil = -1;
-    swapSerial = 0;
-    swapWarningSerial = 0;
-    _scriptIndex = 0;
-    _started = false;
     combo = 0;
     bestCombo = 0;
-    cleanStreak = 0;
-    bestCleanStreak = 0;
     mistakes = 0;
     objectsSorted = 0;
     perfectSorts = 0;
-    bombsDodged = 0;
     coinsCollected = 0;
+    bombsDodged = 0;
     feversReached = 0;
-    elapsed = 0;
-    eventSerial = 0;
     milestonesReached = 0;
+    livesLostToMisses = 0;
+    livesLostToWrongTaps = 0;
+    livesLostToBombs = 0;
+    sortedByColor.fillRange(0, sortedByColor.length, 0);
+    _scoreMarks.clear();
+    elapsed = 0;
+    _freezeLeft = 0;
+    _graceUntil = -1;
+    _slowUntil = -1;
+    _feverUntil = -1;
+    _calmUntil = 0;
+    _meteorClock = 0;
+    secondChanceUsed = false;
+    continueUsed = false;
+    eventSerial = 0;
     lastEvent = RoundEvent.none;
     lastEventMilestone = false;
     lastEventPerfect = false;
-    secondChanceUsed = false;
-    continueUsed = false;
+    lastEventCoin = false;
+    lastPoints = 0;
+    lastPlanetId = null;
+    unlocked.clear();
     unlockSerial = 0;
     lastUnlock = RoundUnlock.none;
     lastUnlockedKind = null;
     lastUnlockKey = null;
     lastUnlockAnnounced = false;
-    _sortedByColor.fillRange(0, _sortedByColor.length, 0);
-    _slowUntil = -1;
-    _feverUntil = -1;
-    _forcedColor = null;
-    _forcedKind = null;
-    _lastLane = 0;
-    begin();
+    _setUp();
   }
 
-  /// Freezes belt time. False when the round is not playing.
+  void _fillAhead() {
+    while (planets.isEmpty || planets.last.y < cameraY + 2.6) {
+      _spawnPlanet();
+    }
+  }
+
+  void _spawnPlanet() {
+    final Planet previous = planets.last;
+    final bool gentle = planets.length < 5;
+    final PlanetKind kind = gentle ? PlanetKind.normal : _rollKind();
+    final bool tight = kind == PlanetKind.tight;
+    final double radius = tight
+        ? config.minRadius * 0.7
+        : config.minRadius +
+              _random.nextDouble() * (config.maxRadius - config.minRadius);
+    final double orbit =
+        radius + (tight ? config.orbitMargin * 0.62 : config.orbitMargin);
+    final double margin = orbit + 0.03;
+    double x;
+    if (gentle) {
+      x = (previous.baseX + (_random.nextDouble() - 0.5) * 0.3).clamp(
+        margin,
+        1 - margin,
+      );
+    } else {
+      x = margin + _random.nextDouble() * (1 - margin * 2);
+    }
+    final double gap =
+        (config.minGap +
+            _random.nextDouble() * (config.maxGap - config.minGap)) *
+        (gentle ? 1 : _gapScale);
+    double y = previous.y + gap;
+    // Orbits never touch: keep a little space between them.
+    final double need = previous.orbit + orbit + 0.05;
+    final double dx = x - previous.baseX;
+    final double dy = y - previous.y;
+    if (dx * dx + dy * dy < need * need) {
+      y = previous.y + sqrt(max(0, need * need - dx * dx)) + 0.01;
+    }
+    final bool drifts = kind == PlanetKind.drifting;
+    planets.add(
+      Planet(
+        id: _nextId++,
+        baseX: x,
+        y: y,
+        radius: radius,
+        orbit: orbit,
+        color: ObjectColor.values[_random.nextInt(ObjectColor.values.length)],
+        kind: kind,
+        driftAmplitude: drifts ? min(0.14, x - margin + 0.0001) : 0,
+        driftPeriod: 3 + _random.nextDouble() * 2,
+        driftPhase: _random.nextDouble() * pi * 2,
+      ),
+    );
+    if (drifts) {
+      // Keep a drifting planet inside the screen on both sides.
+      final Planet p = planets.removeLast();
+      final double room = min(p.baseX - margin, 1 - margin - p.baseX);
+      planets.add(
+        Planet(
+          id: p.id,
+          baseX: p.baseX,
+          y: p.y,
+          radius: p.radius,
+          orbit: p.orbit,
+          color: p.color,
+          kind: room > 0.04 ? PlanetKind.drifting : PlanetKind.normal,
+          driftAmplitude: room > 0.04 ? min(0.14, room) : 0,
+          driftPeriod: p.driftPeriod,
+          driftPhase: p.driftPhase,
+        ),
+      );
+    }
+  }
+
+  PlanetKind _rollKind() {
+    final double roll = _random.nextDouble();
+    var edge = 0.0;
+    if (unlocked.contains(Novelty.unstable)) {
+      edge += config.unstableChance * 0.5;
+      if (roll < edge) {
+        return PlanetKind.unstable;
+      }
+    }
+    if (unlocked.contains(Novelty.tight)) {
+      edge += config.tightChance * 0.5;
+      if (roll < edge) {
+        return PlanetKind.tight;
+      }
+    }
+    if (unlocked.contains(Novelty.drifting)) {
+      edge += config.driftChance * 0.6;
+      if (roll < edge) {
+        return PlanetKind.drifting;
+      }
+    }
+    if (unlocked.contains(Novelty.coin)) {
+      edge += config.coinChance;
+      if (roll < edge) {
+        return PlanetKind.coin;
+      }
+    }
+    return PlanetKind.normal;
+  }
+
+  void _placeOnOrbit() {
+    final Planet? p = home;
+    if (p == null) {
+      return;
+    }
+    ship
+      ..x = p.x + cos(ship.angle) * p.orbit
+      ..y = p.y + sin(ship.angle) * p.orbit;
+  }
+
+  // ------------------------------------------------------------- controls
+
+  /// Leaves the orbit along the tangent. False while flying, paused, frozen,
+  /// or over.
+  bool jump() {
+    if (_status != RoundStatus.playing || frozen || ship.flying) {
+      return false;
+    }
+    final Planet? p = home;
+    if (p == null) {
+      return false;
+    }
+    final double d = ship.direction.toDouble();
+    ship
+      ..vx = -sin(ship.angle) * d
+      ..vy = cos(ship.angle) * d
+      ..launchedFrom = p.id
+      ..planetId = null
+      ..flown = 0;
+    p.heldFor = 0;
+    return true;
+  }
+
   bool pause() {
     if (!RoundTransitions.canPause(_status)) {
       return false;
@@ -354,7 +372,6 @@ class Round {
     return true;
   }
 
-  /// Continues a paused round. False from playing or game over.
   bool resume() {
     if (!RoundTransitions.canResume(_status)) {
       return false;
@@ -363,514 +380,407 @@ class Round {
     return true;
   }
 
-  /// Restores one life, once, while the round is still playing.
-  bool restoreOneLife() {
-    if (_status != RoundStatus.playing || secondChanceUsed) {
-      return false;
-    }
-    if (lives <= 0 || lives >= config.startingLives) {
-      return false;
-    }
-    secondChanceUsed = true;
-    lives += 1;
-    return true;
-  }
-
-  /// Slows the scheduled belt speed until [seconds] of playing time pass.
-  ///
-  /// Pausing freezes the timer. A second call while it is already running
-  /// does nothing, so one charge cannot stack.
   bool startSlowMotion({double? seconds}) {
     if (_status != RoundStatus.playing || slowMotionActive) {
       return false;
     }
-    final double duration = seconds ?? config.slowMotionSeconds;
-    if (duration <= 0) {
-      return false;
-    }
-    _slowUntil = elapsed + duration;
+    _slowUntil = elapsed + (seconds ?? config.slowMotionSeconds);
     return true;
   }
 
-  /// Returns from game over with one life, once. Score and combo stay as they
-  /// were. This is the only jump out of game over besides [restart].
+  /// Second-chance booster: one life back, once per round.
+  bool restoreOneLife() {
+    if (secondChanceUsed ||
+        _status != RoundStatus.playing ||
+        lives <= 0 ||
+        lives >= config.startingLives) {
+      return false;
+    }
+    lives += 1;
+    secondChanceUsed = true;
+    return true;
+  }
+
+  /// Rewarded continue: back from game over with one life, once per round.
   bool continueOnce() {
-    if (!RoundTransitions.canContinue(_status) || continueUsed) {
+    if (continueUsed || !RoundTransitions.canContinue(_status)) {
       return false;
     }
     continueUsed = true;
     lives = 1;
     _status = RoundStatus.playing;
+    _graceUntil = elapsed + config.missGraceSeconds * 2;
+    meteors.clear();
     return true;
   }
 
-  /// Puts one object on a belt. Returns null when the round is over or paused.
-  ///
-  /// With no [kind], a special kind may be rolled when the schedule has
-  /// unlocked one. With no [lane], the lane alternates at random between the
-  /// running belts.
-  BeltObject? spawn({
-    ObjectColor? color,
-    double position = 0,
-    ObjectKind? kind,
-    int? lane,
-  }) {
-    if (_status != RoundStatus.playing) {
+  /// Where a jump right now would land, or null if it would be lost.
+  /// Also returns how far the flight would go before landing.
+  (Planet, double)? aim() {
+    final Planet? home = this.home;
+    if (home == null) {
       return null;
     }
-    final ObjectKind resolvedKind = kind ?? _nextKind();
-    final ObjectColor resolvedColor = color ?? _nextColor();
-    final BeltObject object = BeltObject(
-      id: _nextId,
-      color: resolvedColor,
-      kind: resolvedKind,
-      lane: lane ?? _nextLane(),
-      position: position < 0 ? 0 : position,
-      alternateColor: resolvedKind == ObjectKind.chameleon
-          ? _otherColor(resolvedColor)
-          : null,
-    );
-    _nextId += 1;
-    _objects.add(object);
-    return object;
+    final double d = ship.direction.toDouble();
+    final double ux = -sin(ship.angle) * d;
+    final double uy = cos(ship.angle) * d;
+    (Planet, double)? best;
+    for (final Planet p in planets) {
+      if (p.id == home.id || p.collapsed) {
+        continue;
+      }
+      final double rx = p.x - ship.x;
+      final double ry = p.y - ship.y;
+      final double along = rx * ux + ry * uy;
+      if (along <= 0) {
+        continue;
+      }
+      final double off = (rx * uy - ry * ux).abs();
+      if (off > p.orbit) {
+        continue;
+      }
+      final double enter = along - sqrt(p.orbit * p.orbit - off * off);
+      if (enter > config.maxFlight) {
+        continue;
+      }
+      final double exitX = ship.x + ux * enter;
+      if (exitX < -0.06 || exitX > 1.06) {
+        continue;
+      }
+      if (best == null || enter < best.$2) {
+        best = (p, enter);
+      }
+    }
+    return best;
   }
 
-  /// Classifies the lead object into [container].
-  ///
-  /// A correct color scores [RoundConfig.pointsPerCorrect] times the current
-  /// combo multiplier (and the wild, perfect, and fever bonuses) and removes
-  /// the object. A wrong color or a tapped bomb removes the object, spends one
-  /// life, and clears the combo. A call with no lead object, a call while
-  /// paused, and any call after game over, is ignored.
-  ClassificationResult classify(ObjectColor container) {
-    if (_status != RoundStatus.playing || frozen) {
-      return _ignored();
-    }
-    final BeltObject? current = lead;
-    if (current == null) {
-      return _ignored();
-    }
-    _objects.remove(current);
-    final bool matches =
-        current.kind == ObjectKind.wild ||
-        (current.kind != ObjectKind.bomb && current.color == container);
-    if (matches) {
-      return _scoreCorrect(current);
-    }
-    _registerMistake(
-      exited: false,
-      event: current.kind == ObjectKind.bomb ? RoundEvent.bomb : null,
-    );
-    return ClassificationResult(
-      verdict: ClassificationVerdict.wrong,
-      pointsAwarded: 0,
-      score: score,
-      lives: lives,
-      roundEnded: isGameOver,
-      combo: combo,
-      multiplier: multiplier,
-      kind: current.kind,
-      lane: current.lane,
-      position: current.position,
-    );
-  }
+  // ----------------------------------------------------------------- time
 
-  /// Moves the belts, resolves objects that fell off the end, then spawns.
-  ///
-  /// New objects appear at the spawn end, so they cannot leave on the same
-  /// step. A round that is paused or over does not move or spawn.
   void tick(double dt) {
     if (_status != RoundStatus.playing || dt <= 0) {
       return;
     }
     if (_freezeLeft > 0) {
-      // Nothing moves, spawns, or counts down while an unlock is shown.
       _freezeLeft = max(0, _freezeLeft - dt);
       return;
     }
     elapsed += dt;
-    final double intervalBefore = spawnInterval;
-    // One new thing at a time: nothing new during a swap warning or while
-    // the last novelty is still settling in.
-    final bool calm = elapsed >= _calmUntil && _pendingSwap == null;
-    _difficulty.catchUp(
-      _pace.advance(dt, lives: lives, startingLives: config.startingLives),
-      maxNovelties: calm ? 1 : 0,
-    );
-    if (_difficulty.fresh.any((DifficultyStep step) => step.isNovelty)) {
-      _calmUntil = elapsed + config.noveltyGap;
-    }
-    if (spawnInterval != intervalBefore) {
-      _schedule.retarget(spawnInterval);
-    }
-    _noteUnlocks();
+    _pace.advance(dt, lives: lives, startingLives: config.startingLives);
+    _maybeUnlock();
     if (frozen) {
       return;
     }
-    _advanceSwaps();
-    for (final BeltObject object in _objects) {
-      object.position += laneSpeed(object.lane) * dt;
-      if (object.kind == ObjectKind.chameleon &&
-          !object.switched &&
-          object.position >= config.beltLength * config.chameleonSwitchAt) {
-        object.switched = true;
-        object.color = object.alternateColor ?? object.color;
-      }
+    for (final Planet planet in planets) {
+      planet.advance(elapsed);
     }
-    _resolveExits();
+    _moveShip(dt);
     if (isGameOver) {
       return;
     }
-    final int due = _schedule.advance(dt);
-    for (var i = 0; i < due; i++) {
-      _spawnWave();
+    _moveMeteors(dt);
+    if (isGameOver) {
+      return;
     }
+    _moveCamera(dt);
+    planets.removeWhere(
+      (Planet p) =>
+          p.id != ship.planetId &&
+          (p.y + p.orbit < cameraY - 0.4 || (p.collapsed && !shielded)),
+    );
+    _fillAhead();
+  }
+
+  void _moveShip(double dt) {
+    final double v = shipSpeed;
+    final Planet? p = home;
+    if (p != null) {
+      ship.angle += ship.direction * v / p.orbit * dt;
+      _placeOnOrbit();
+      if (p.unstable) {
+        p.heldFor += dt;
+        if (p.heldFor >= unstableLimit) {
+          p.collapsed = true;
+          _loseLife(RoundEvent.wrong, planet: p);
+        }
+      }
+      return;
+    }
+    final double step = v * config.launchFactor * dt;
+    ship
+      ..x += ship.vx * step
+      ..y += ship.vy * step
+      ..flown += step;
+    for (final Planet planet in planets) {
+      if (planet.id == ship.launchedFrom || planet.collapsed) {
+        continue;
+      }
+      final double rx = ship.x - planet.x;
+      final double ry = ship.y - planet.y;
+      if (rx * rx + ry * ry <= planet.orbit * planet.orbit) {
+        _land(planet, rx, ry);
+        return;
+      }
+    }
+    if (ship.x < -0.06 ||
+        ship.x > 1.06 ||
+        ship.y < cameraY - 0.06 ||
+        ship.flown > config.maxFlight) {
+      _loseLife(RoundEvent.miss);
+    }
+  }
+
+  void _land(Planet planet, double rx, double ry) {
+    // Closest approach of the flight line to the center: how well aimed.
+    final double closest = (rx * ship.vy - ry * ship.vx).abs();
+    final bool perfect = closest <= planet.orbit * config.perfectShare;
+    final double spin = rx * ship.vy - ry * ship.vx;
+    ship
+      ..planetId = planet.id
+      ..angle = atan2(ry, rx)
+      ..direction = spin >= 0 ? 1 : -1
+      ..launchedFrom = null;
+    planet.heldFor = 0;
+    _placeOnOrbit();
+
+    combo += 1;
+    bestCombo = max(bestCombo, combo);
+    final bool milestone = config.combos.isMilestone(combo);
+    if (milestone) {
+      milestonesReached += 1;
+    }
+    if (config.feverEvery > 0 && combo % config.feverEvery == 0) {
+      _feverUntil = elapsed + config.feverSeconds;
+      feversReached += 1;
+    }
+    final int factor = multiplier * (feverActive ? config.feverMultiplier : 1);
+    final int points =
+        (config.pointsPerLanding + (perfect ? config.perfectBonus : 0)) *
+        factor;
+    score += points;
+    objectsSorted += 1;
+    sortedByColor[planet.color.index] += 1;
+    if (perfect) {
+      perfectSorts += 1;
+    }
+    final bool coin = planet.kind == PlanetKind.coin && !planet.coinTaken;
+    if (coin) {
+      planet.coinTaken = true;
+      coinsCollected += 1;
+    }
+    _pace.noteCorrect(perfect: perfect);
+    _scoreMarks.add(ScoreMark(score: score, elapsedSeconds: elapsed));
+    _event(
+      RoundEvent.correct,
+      perfect: perfect,
+      milestone: milestone,
+      coin: coin,
+      points: points,
+      planet: planet.id,
+    );
+  }
+
+  void _loseLife(RoundEvent cause, {Planet? planet}) {
+    if (shielded && cause != RoundEvent.wrong) {
+      // The grace after a lost life: no new loss, just bring the ship back.
+      if (cause == RoundEvent.miss) {
+        _respawn();
+      }
+      return;
+    }
+    lives -= 1;
+    mistakes += 1;
+    combo = 0;
+    _feverUntil = -1;
+    _pace.noteMistake();
+    switch (cause) {
+      case RoundEvent.bomb:
+        livesLostToBombs += 1;
+      case RoundEvent.wrong:
+        livesLostToWrongTaps += 1;
+      default:
+        livesLostToMisses += 1;
+    }
+    _graceUntil = elapsed + config.missGraceSeconds;
+    if (lives <= 0) {
+      lives = 0;
+      _status = RoundStatus.gameOver;
+      _event(RoundEvent.gameOver, planet: planet?.id);
+    } else {
+      _event(cause, planet: planet?.id);
+    }
+    if (cause != RoundEvent.bomb || ship.flying) {
+      _respawn();
+    }
+  }
+
+  /// Puts the ship back on a safe planet: the one it left if it is still
+  /// there, else the lowest standing planet in view.
+  void _respawn() {
+    Planet? target = planetById(ship.launchedFrom ?? ship.planetId);
+    if (target == null || target.collapsed) {
+      target = null;
+      for (final Planet p in planets) {
+        if (!p.collapsed && p.y > cameraY + 0.15) {
+          target = p;
+          break;
+        }
+      }
+    }
+    if (target == null) {
+      _spawnPlanet();
+      target = planets.last;
+    }
+    target.heldFor = 0;
+    ship
+      ..planetId = target.id
+      ..launchedFrom = null
+      ..angle = -pi / 2
+      ..flown = 0;
+    _placeOnOrbit();
+  }
+
+  void _moveMeteors(double dt) {
+    if (unlocked.contains(Novelty.meteor)) {
+      _meteorClock -= dt;
+      if (_meteorClock <= 0) {
+        _meteorClock = max(
+          config.minMeteorInterval,
+          config.meteorInterval / sqrt(speedMultiplier),
+        );
+        _spawnMeteor();
+      }
+    }
+    for (final Meteor m in meteors) {
+      m.x += m.vx * dt;
+      if (m.hit) {
+        continue;
+      }
+      final double dx = m.x - ship.x;
+      final double dy = m.y - ship.y;
+      final double reach = m.radius + 0.018;
+      m.closest = min(m.closest, sqrt(dx * dx + dy * dy));
+      if (!shielded && dx * dx + dy * dy < reach * reach) {
+        m.hit = true;
+        _loseLife(RoundEvent.bomb);
+        if (isGameOver) {
+          return;
+        }
+      }
+    }
+    final List<Meteor> gone = <Meteor>[
+      for (final Meteor m in meteors)
+        if (m.hit || m.x < -0.15 || m.x > 1.15 || m.y < cameraY - 0.3) m,
+    ];
+    for (final Meteor m in gone) {
+      meteors.remove(m);
+      // A close pass that did not hit: a dodge, worth a few points.
+      if (!m.hit && m.closest < 0.22) {
+        bombsDodged += 1;
+        score += config.dodgePoints;
+        _pace.noteDodge();
+        _event(RoundEvent.dodged, points: config.dodgePoints);
+      }
+    }
+  }
+
+  void _spawnMeteor() {
+    final bool fromLeft = _random.nextBool();
+    final double speed =
+        config.meteorSpeed *
+        (0.8 + _random.nextDouble() * 0.4) *
+        sqrt(speedMultiplier);
+    final double low = max(ship.y + 0.18, cameraY + 0.35);
+    meteors.add(
+      Meteor(
+        id: _nextId++,
+        x: fromLeft ? -0.12 : 1.12,
+        y: low + _random.nextDouble() * 0.7,
+        vx: fromLeft ? speed : -speed,
+        radius: 0.026 + _random.nextDouble() * 0.014,
+      ),
+    );
+  }
+
+  void _moveCamera(double dt) {
+    final Planet? p = home;
+    // Follow the planet the ship circles, and a ship flying high, so it
+    // never leaves the top of a phone-sized view.
+    final double target = p != null ? p.y - 0.36 : ship.y - 1.6;
+    if (target > cameraY) {
+      cameraY += (target - cameraY) * min(1, dt * (p != null ? 2.6 : 4));
+    }
+  }
+
+  void _maybeUnlock() {
+    if (elapsed < _calmUntil) {
+      return;
+    }
+    for (final NoveltyStep step in config.novelties) {
+      if (unlocked.contains(step.novelty) || objectsSorted < step.landings) {
+        continue;
+      }
+      unlocked.add(step.novelty);
+      unlockSerial += 1;
+      lastUnlock = RoundUnlock.kind;
+      lastUnlockedKind = step.novelty;
+      final String key = noveltyKey(step.novelty);
+      lastUnlockKey = key;
+      lastUnlockAnnounced = !knownNovelties.contains(key);
+      if (lastUnlockAnnounced) {
+        knownNovelties.add(key);
+        _freezeLeft = config.unlockFreezeSeconds;
+      }
+      _calmUntil = elapsed + config.noveltyGap;
+      if (step.novelty == Novelty.meteor) {
+        _meteorClock = 1.5;
+      }
+      return;
+    }
+  }
+
+  void _event(
+    RoundEvent event, {
+    bool perfect = false,
+    bool milestone = false,
+    bool coin = false,
+    int points = 0,
+    int? planet,
+  }) {
+    eventSerial += 1;
+    lastEvent = event;
+    lastEventPerfect = perfect;
+    lastEventMilestone = milestone;
+    lastEventCoin = coin;
+    lastPoints = points;
+    lastPlanetId = planet;
   }
 
   RoundResult toResult({String mode = 'endless'}) {
     return RoundResult(
       score: score,
       bestCombo: bestCombo,
-      bestCleanStreak: bestCleanStreak,
+      bestCleanStreak: bestCombo,
       mistakes: mistakes,
       objectsSorted: objectsSorted,
       durationSeconds: elapsed,
       difficultyStep: difficultyStep,
+      scoreMarks: List<ScoreMark>.unmodifiable(_scoreMarks),
+      gameOver: isGameOver,
+      perfectSorts: perfectSorts,
+      bombsDodged: bombsDodged,
+      coinsCollected: coinsCollected,
+      feversReached: feversReached,
+      sortedByColor: List<int>.unmodifiable(sortedByColor),
+      mode: mode,
       difficultyClock: _pace.clock,
       averagePace: _pace.averagePace,
       topSpeed: topSpeed,
       livesLostToMisses: livesLostToMisses,
       livesLostToWrongTaps: livesLostToWrongTaps,
       livesLostToBombs: livesLostToBombs,
-      scoreMarks: List<ScoreMark>.of(_scoreMarks),
-      gameOver: isGameOver,
-      perfectSorts: perfectSorts,
-      bombsDodged: bombsDodged,
-      coinsCollected: coinsCollected,
-      feversReached: feversReached,
-      sortedByColor: List<int>.unmodifiable(_sortedByColor),
-      mode: mode,
     );
-  }
-
-  ClassificationResult _scoreCorrect(BeltObject object) {
-    combo += 1;
-    if (combo > bestCombo) {
-      bestCombo = combo;
-    }
-    cleanStreak += 1;
-    if (cleanStreak > bestCleanStreak) {
-      bestCleanStreak = cleanStreak;
-    }
-    objectsSorted += 1;
-    _sortedByColor[object.color.index] += 1;
-    var feverStarted = false;
-    if (config.feverEvery > 0 && combo % config.feverEvery == 0) {
-      _feverUntil = elapsed + config.feverSeconds;
-      feversReached += 1;
-      feverStarted = true;
-    }
-    final bool perfect =
-        object.position >= config.beltLength * config.perfectFrom;
-    if (perfect) {
-      perfectSorts += 1;
-    }
-    _pace.noteCorrect(perfect: perfect);
-    if (object.kind == ObjectKind.coin) {
-      coinsCollected += 1;
-    }
-    final int nextMultiplier = config.combos.multiplierFor(combo);
-    var base = config.pointsPerCorrect + (perfect ? config.perfectBonus : 0);
-    if (object.kind == ObjectKind.wild) {
-      base *= config.wildMultiplier;
-    }
-    var points = base * nextMultiplier;
-    if (feverActive) {
-      points *= config.feverMultiplier;
-    }
-    final bool milestone = config.combos.isMilestone(combo);
-    score += points;
-    if (milestone) {
-      milestonesReached += 1;
-    }
-    _scoreMarks.add(ScoreMark(score: score, elapsedSeconds: elapsed));
-    lastEvent = RoundEvent.correct;
-    lastEventMilestone = milestone;
-    lastEventPerfect = perfect;
-    eventSerial += 1;
-    return ClassificationResult(
-      verdict: ClassificationVerdict.correct,
-      pointsAwarded: points,
-      score: score,
-      lives: lives,
-      roundEnded: false,
-      combo: combo,
-      multiplier: nextMultiplier,
-      milestone: milestone,
-      perfect: perfect,
-      kind: object.kind,
-      feverStarted: feverStarted,
-      lane: object.lane,
-      position: object.position,
-    );
-  }
-
-  /// Announces a swap when one is due, and makes it when the warning ends.
-  void _advanceSwaps() {
-    if (!swapsActive || activeColors < 2) {
-      return;
-    }
-    final (ObjectColor, ObjectColor)? pending = _pendingSwap;
-    if (pending != null) {
-      if (elapsed < _swapWarnUntil) {
-        return;
-      }
-      final int a = _order.indexOf(pending.$1);
-      final int b = _order.indexOf(pending.$2);
-      if (a >= 0 && b >= 0) {
-        _order[a] = pending.$2;
-        _order[b] = pending.$1;
-        swapSerial += 1;
-      }
-      _pendingSwap = null;
-      final double since = _pace.clock - _swapsStartedAt;
-      _nextSwapAt =
-          _pace.clock +
-          max(config.minSwapGap, config.swapGap - config.swapGapShrink * since);
-      return;
-    }
-    if (_pace.clock < _nextSwapAt || elapsed < _calmUntil) {
-      return;
-    }
-    final int first;
-    final int second;
-    if (swapSerial < config.gentleSwaps) {
-      // Neighbors first: the shortest move to follow.
-      first = _random.nextInt(_order.length - 1);
-      second = first + 1;
-    } else {
-      first = _random.nextInt(_order.length);
-      second = (first + 1 + _random.nextInt(_order.length - 1)) % _order.length;
-    }
-    _pendingSwap = (_order[first], _order[second]);
-    _swapWarnUntil = elapsed + config.swapWarningSeconds;
-    swapWarningSerial += 1;
-  }
-
-  void _noteUnlocks() {
-    for (final ObjectColor color in colors) {
-      if (!_order.contains(color)) {
-        // A new color always arrives on the right.
-        _order.add(color);
-      }
-    }
-    for (final DifficultyStep step in _difficulty.fresh) {
-      final String? key = noveltyKey(step);
-      if (key != null) {
-        lastUnlockKey = key;
-        lastUnlockAnnounced = knownNovelties.add(key);
-      }
-      if (lastUnlockAnnounced &&
-          (step.colors != null ||
-              step.lanes != null ||
-              step.wave != null ||
-              step.swaps)) {
-        // Only something never seen before stops the belts for a banner.
-        _freezeLeft = config.unlockFreezeSeconds;
-      }
-      if (step.colors != null) {
-        lastUnlock = RoundUnlock.color;
-        lastUnlockedKind = null;
-        _forcedColor = ObjectColor.values[activeColors - 1];
-        unlockSerial += 1;
-      } else if (step.lanes != null) {
-        lastUnlock = RoundUnlock.lane;
-        lastUnlockedKind = null;
-        unlockSerial += 1;
-      } else if (step.wave != null) {
-        lastUnlock = RoundUnlock.wave;
-        lastUnlockedKind = null;
-        unlockSerial += 1;
-      } else if (step.unlock != null) {
-        lastUnlock = RoundUnlock.kind;
-        lastUnlockedKind = step.unlock;
-        _forcedKind = step.unlock;
-        unlockSerial += 1;
-      } else if (step.swaps) {
-        // A few seconds pass before the first swap is even announced.
-        lastUnlock = RoundUnlock.swap;
-        lastUnlockedKind = null;
-        unlockSerial += 1;
-        _swapsStartedAt = _pace.clock;
-        _nextSwapAt = _pace.clock + config.firstSwapDelay;
-      }
-    }
-  }
-
-  /// Stable name of what [step] adds, such as `color_4` or `lane_2`, or null
-  /// for a step that only changes speed or spawn gap.
-  String? noveltyKey(DifficultyStep step) {
-    final int? colors = step.colors;
-    final int? lanes = step.lanes;
-    final int? wave = step.wave;
-    final ObjectKind? kind = step.unlock;
-    if (colors != null) {
-      return 'color_$colors';
-    }
-    if (lanes != null) {
-      return 'lane_$lanes';
-    }
-    if (wave != null) {
-      return 'wave_$wave';
-    }
-    if (kind != null) {
-      return 'kind_${kind.name}';
-    }
-    if (step.swaps) {
-      return 'swaps';
-    }
-    return null;
-  }
-
-  void _resolveExits() {
-    while (!isGameOver) {
-      final BeltObject? current = lead;
-      if (current == null || current.position < config.beltLength) {
-        break;
-      }
-      _objects.remove(current);
-      if (current.kind == ObjectKind.bomb) {
-        bombsDodged += 1;
-        _pace.noteDodge();
-        score += config.dodgePoints;
-        lastEvent = RoundEvent.dodged;
-        lastEventMilestone = false;
-        lastEventPerfect = false;
-        eventSerial += 1;
-        continue;
-      }
-      _registerMistake(exited: true);
-    }
-    if (isGameOver) {
-      _objects.removeWhere(
-        (BeltObject object) => object.position >= config.beltLength,
-      );
-    }
-  }
-
-  void _registerMistake({required bool exited, RoundEvent? event}) {
-    if (_status != RoundStatus.playing) {
-      return;
-    }
-    combo = 0;
-    cleanStreak = 0;
-    lastEventMilestone = false;
-    lastEventPerfect = false;
-    _feverUntil = -1;
-    if (exited && elapsed < _graceUntil) {
-      // Part of the same slip: the combo is gone, the life is not.
-      lastEvent = RoundEvent.miss;
-      eventSerial += 1;
-      return;
-    }
-    mistakes += 1;
-    _pace.noteMistake();
-    if (exited) {
-      livesLostToMisses += 1;
-      _graceUntil = elapsed + config.missGraceSeconds;
-    } else if (event == RoundEvent.bomb) {
-      livesLostToBombs += 1;
-    } else {
-      livesLostToWrongTaps += 1;
-    }
-    lives -= 1;
-    if (lives <= 0) {
-      lives = 0;
-      _status = RoundStatus.gameOver;
-      lastEvent = RoundEvent.gameOver;
-    } else {
-      lastEvent = event ?? (exited ? RoundEvent.miss : RoundEvent.wrong);
-    }
-    eventSerial += 1;
-  }
-
-  ClassificationResult _ignored() {
-    return ClassificationResult.ignored(
-      score: score,
-      lives: lives,
-      roundEnded: isGameOver,
-    );
-  }
-
-  int _nextLane() {
-    if (lanes <= 1) {
-      return 0;
-    }
-    // Lean toward switching so every belt is busy, but not strictly.
-    var lane = _random.nextInt(lanes);
-    if (lane == _lastLane && _random.nextDouble() < 0.65) {
-      lane = (lane + 1 + _random.nextInt(lanes - 1)) % lanes;
-    }
-    _lastLane = lane;
-    return lane;
-  }
-
-  /// One spawn, or a wave of several on different belts at the same moment.
-  void _spawnWave() {
-    final int most = wave;
-    if (most <= 1 || _random.nextDouble() >= config.waveChance) {
-      spawn();
-      return;
-    }
-    final int count = 2 + _random.nextInt(most - 1);
-    final List<int> free = List<int>.generate(lanes, (int i) => i)
-      ..shuffle(_random);
-    for (var i = 0; i < count && i < free.length; i++) {
-      spawn(lane: free[i]);
-    }
-  }
-
-  ObjectKind _nextKind() {
-    final ObjectKind? forced = _forcedKind;
-    if (forced != null) {
-      _forcedKind = null;
-      return forced;
-    }
-    if (_difficulty.unlocked.isEmpty || _objects.isEmpty) {
-      return ObjectKind.normal;
-    }
-    final double roll = _random.nextDouble();
-    var edge = 0.0;
-    for (final ObjectKind kind in ObjectKind.values) {
-      if (!_difficulty.unlocked.contains(kind)) {
-        continue;
-      }
-      edge += config.specialChances[kind] ?? 0;
-      if (roll < edge) {
-        return kind;
-      }
-    }
-    return ObjectKind.normal;
-  }
-
-  ObjectColor _nextColor() {
-    final ObjectColor? forced = _forcedColor;
-    if (forced != null) {
-      _forcedColor = null;
-      return forced;
-    }
-    final List<ObjectColor>? scripted = _scriptedColors;
-    if (scripted != null && _scriptIndex < scripted.length) {
-      final ObjectColor color = scripted[_scriptIndex];
-      _scriptIndex += 1;
-      return color;
-    }
-    return ObjectColor.values[_random.nextInt(activeColors)];
-  }
-
-  ObjectColor _otherColor(ObjectColor from) {
-    final int count = activeColors;
-    final int shift = 1 + _random.nextInt(count - 1);
-    return ObjectColor.values[(from.index + shift) % count];
   }
 }
+
+/// Saved key of a novelty, shared with the save's seen tips.
+String noveltyKey(Novelty novelty) => 'kind_${novelty.name}';
