@@ -1,186 +1,138 @@
 import 'package:orbita/rules/adaptive_pace.dart';
 import 'package:orbita/rules/combo.dart';
-import 'package:orbita/rules/difficulty.dart';
 import 'package:orbita/rules/object_color.dart';
 
-/// Balance for one endless round.
-///
-/// Positions along the belt are measured in belt lengths: 0 is the spawn end
-/// and [beltLength] is the classification end. [beltSpeed] and [spawnInterval]
-/// are the opening values. [difficultySteps] replaces them, and adds colors,
-/// a second belt, and special objects, as playing time advances.
-///
-/// A correct sort scores [pointsPerCorrect] times the combo multiplier.
+/// When a novelty may join a round: after [landings] planets and, so a
+/// player who skips ahead still meets them one by one, never sooner than
+/// [RoundConfig.noveltyGap] seconds after the previous one.
+class NoveltyStep {
+  const NoveltyStep(this.novelty, {required this.landings});
+
+  final Novelty novelty;
+  final int landings;
+}
+
+const List<NoveltyStep> defaultNoveltySteps = <NoveltyStep>[
+  NoveltyStep(Novelty.coin, landings: 6),
+  NoveltyStep(Novelty.meteor, landings: 20),
+  NoveltyStep(Novelty.drifting, landings: 38),
+  NoveltyStep(Novelty.unstable, landings: 60),
+  NoveltyStep(Novelty.tight, landings: 90),
+];
+
+/// Balance numbers for one round. Distances are in screen widths.
 class RoundConfig {
   const RoundConfig({
-    this.pointsPerCorrect = 10,
+    this.pointsPerLanding = 10,
     this.startingLives = 3,
-    this.beltLength = 1,
-    this.beltSpeed = 0.28,
-    this.spawnInterval = 1.4,
+    this.shipSpeed = 0.62,
+    this.launchFactor = 1.75,
+    this.speedGrowth = 0.006,
+    this.gapGrowth = 0.0025,
+    this.maxGapScale = 1.3,
+    this.minGap = 0.34,
+    this.maxGap = 0.46,
+    this.minRadius = 0.05,
+    this.maxRadius = 0.075,
+    this.orbitMargin = 0.095,
+    this.perfectShare = 0.4,
+    this.perfectBonus = 5,
     this.combos = defaultComboTable,
-    this.difficultySteps = defaultDifficultySteps,
     this.slowMotionFactor = 0.55,
     this.slowMotionSeconds = 6,
-    this.openingColors = 3,
-    this.openingLanes = 1,
-    this.laneSpeedFactors = const <double>[1, 1.25, 1.1, 1.35],
-    this.perfectFrom = 0.68,
-    this.perfectBonus = 5,
-    this.wildMultiplier = 2,
-    this.dodgePoints = 5,
     this.feverEvery = 15,
     this.feverSeconds = 6,
     this.feverMultiplier = 2,
-    this.chameleonSwitchAt = 0.45,
-    this.specialChances = defaultSpecialChances,
-    this.pace = PaceConfig.fixed,
-    this.speedGrowth = 0.005,
-    this.gapGrowth = 0.004,
-    this.minSpawnInterval = 0.4,
-    this.waveChance = 0.4,
+    this.novelties = defaultNoveltySteps,
+    this.noveltyGap = 12,
     this.unlockFreezeSeconds = 2.2,
     this.missGraceSeconds = 1.2,
-    this.noveltyGap = 8,
-    this.firstSwapDelay = 6,
-    this.gentleSwaps = 3,
-    this.swapGap = 20,
-    this.swapGapShrink = 0.04,
-    this.minSwapGap = 9,
-    this.swapWarningSeconds = 2.4,
-  }) : assert(pointsPerCorrect >= 0, 'pointsPerCorrect must be >= 0'),
+    this.maxFlight = 1.7,
+    this.coinChance = 0.16,
+    this.driftChance = 0.3,
+    this.unstableChance = 0.22,
+    this.tightChance = 0.25,
+    this.unstableSeconds = 2.6,
+    this.minUnstableSeconds = 1.4,
+    this.meteorInterval = 3.6,
+    this.minMeteorInterval = 1.3,
+    this.meteorSpeed = 0.45,
+    this.dodgePoints = 5,
+    this.pace = PaceConfig.fixed,
+  }) : assert(pointsPerLanding >= 0, 'pointsPerLanding must be >= 0'),
        assert(startingLives > 0, 'startingLives must be positive'),
-       assert(beltLength > 0, 'beltLength must be positive'),
-       assert(beltSpeed > 0, 'beltSpeed must be positive'),
-       assert(spawnInterval > 0, 'spawnInterval must be positive'),
+       assert(shipSpeed > 0, 'shipSpeed must be positive'),
+       assert(launchFactor > 0, 'launchFactor must be positive'),
        assert(
          slowMotionFactor > 0 && slowMotionFactor <= 1,
          'slowMotionFactor must be in (0, 1]',
        ),
-       assert(slowMotionSeconds > 0, 'slowMotionSeconds must be positive'),
-       assert(openingColors >= 2, 'openingColors must be >= 2'),
-       assert(openingLanes >= 1, 'openingLanes must be >= 1'),
-       assert(swapWarningSeconds > 0, 'swapWarningSeconds must be positive'),
-       assert(minSwapGap > 0, 'minSwapGap must be positive');
+       assert(minGap > 0 && maxGap >= minGap, 'gaps must be ordered');
 
-  final int pointsPerCorrect;
+  final int pointsPerLanding;
   final int startingLives;
-  final double beltLength;
 
-  /// Opening belt speed, in belt lengths per second, before any step.
-  final double beltSpeed;
+  /// Ship speed on an orbit at the start, in screen widths per second.
+  final double shipSpeed;
 
-  /// Opening seconds between objects after the one that starts the round.
-  final double spawnInterval;
+  /// Flight speed as a multiple of the orbit speed.
+  final double launchFactor;
 
-  final ComboTable combos;
-  final List<DifficultyStep> difficultySteps;
-
-  /// How fast [difficultySteps] play out, and whether that adapts to the
-  /// player. The default is the plain schedule in real seconds.
-  final PaceConfig pace;
-
-  /// Belt speed keeps rising with no ceiling: the scheduled speed is
-  /// multiplied by 1 + [speedGrowth] × seconds of difficulty clock. At the
-  /// default that is ×1.5 after 100 s and ×2 after 200 s.
+  /// Speed grows forever: 1 + [speedGrowth] per second of difficulty clock.
   final double speedGrowth;
 
-  /// The spawn gap shrinks the same way: divided by 1 + [gapGrowth] × clock,
-  /// never below [minSpawnInterval].
+  /// Gaps between planets grow a little with time, up to [maxGapScale].
   final double gapGrowth;
-  final double minSpawnInterval;
+  final double maxGapScale;
+  final double minGap;
+  final double maxGap;
+  final double minRadius;
+  final double maxRadius;
 
-  /// Once the schedule allows waves, the chance that a spawn puts several
-  /// objects on different belts at once.
-  final double waveChance;
+  /// Orbit radius minus body radius.
+  final double orbitMargin;
 
-  /// When a new color, belt, or wave size arrives, the belts stop, nothing
-  /// spawns, and taps are ignored for this many seconds, so the announcement
-  /// can be read without losing a life.
-  final double unlockFreezeSeconds;
+  /// A landing whose straight line passes this share of the orbit radius
+  /// or closer to the center is PERFECT.
+  final double perfectShare;
+  final int perfectBonus;
+  final ComboTable combos;
 
-  /// After an object escapes and costs a life, further escapes within this
-  /// many seconds clear the combo but cost no life. With several fast belts a
-  /// single slip could otherwise let two or three objects out at once and end
-  /// the round in a blink. Wrong taps always cost a life.
-  final double missGraceSeconds;
-
-  /// Seconds of play (announcement freezes do not count) after something new
-  /// arrives before the next new thing may. A step that comes due sooner
-  /// waits its turn, so novelties never pile up, even when the adaptive pace
-  /// runs the schedule fast. Swap warnings wait for it too.
-  final double noveltyGap;
-
-  /// The first this-many swaps only trade neighbors. Later swaps may trade
-  /// any two containers.
-  final int gentleSwaps;
-
-  /// Once a step turns swaps on, the first swap is announced this many
-  /// seconds of difficulty clock after the unlock banner.
-  final double firstSwapDelay;
-
-  /// Seconds of difficulty clock between swaps. The gap shrinks by
-  /// [swapGapShrink] for every second since swaps started, never below
-  /// [minSwapGap]. Because it runs on the difficulty clock, a player the
-  /// adaptive pace is slowing down also gets swaps less often.
-  final double swapGap;
-  final double swapGapShrink;
-  final double minSwapGap;
-
-  /// Real seconds the two containers shake before they trade places. Taps
-  /// still go to the old places during the warning, so it is fair.
-  final double swapWarningSeconds;
-
-  /// Fraction of the scheduled speed used while slow motion is running.
   final double slowMotionFactor;
   final double slowMotionSeconds;
 
-  /// Colors active at the start, counted from the left of [ObjectColor].
-  final int openingColors;
-
-  /// Belts running at the start.
-  final int openingLanes;
-
-  /// Speed multiplier for each lane. A missing entry means 1.
-  final List<double> laneSpeedFactors;
-
-  /// Sorting at or after this fraction of the belt is a "perfect" sort.
-  final double perfectFrom;
-
-  /// Extra base points for a perfect sort, also multiplied by the combo.
-  final int perfectBonus;
-
-  /// Points multiplier for a wild object.
-  final int wildMultiplier;
-
-  /// Flat points for letting a bomb leave the belt. Combo is untouched.
-  final int dodgePoints;
-
-  /// Fever starts each time the combo reaches a multiple of this number.
+  /// Every [feverEvery] landings in a row starts a fever of double points.
   final int feverEvery;
   final double feverSeconds;
   final int feverMultiplier;
 
-  /// Fraction of the belt where a chameleon switches color.
-  final double chameleonSwitchAt;
+  final List<NoveltyStep> novelties;
 
-  /// Spawn chance of each unlocked special kind. The rest are normal.
-  final Map<ObjectKind, double> specialChances;
+  /// Seconds between two novelties. Never two at once.
+  final double noveltyGap;
 
-  /// Seconds an object takes to cross at the opening speed.
-  double get secondsToCross => beltLength / beltSpeed;
+  /// Seconds everything waits while a never-seen novelty is announced.
+  final double unlockFreezeSeconds;
 
-  double laneFactor(int lane) {
-    if (lane < 0 || lane >= laneSpeedFactors.length) {
-      return 1;
-    }
-    return laneSpeedFactors[lane];
-  }
+  /// Seconds after a lost life when nothing else can cost one.
+  final double missGraceSeconds;
+
+  /// Flight distance after which the ship is lost in space.
+  final double maxFlight;
+
+  final double coinChance;
+  final double driftChance;
+  final double unstableChance;
+  final double tightChance;
+
+  /// Seconds on an unstable star before it collapses. Shrinks with speed.
+  final double unstableSeconds;
+  final double minUnstableSeconds;
+
+  final double meteorInterval;
+  final double minMeteorInterval;
+  final double meteorSpeed;
+  final int dodgePoints;
+
+  final PaceConfig pace;
 }
-
-const Map<ObjectKind, double> defaultSpecialChances = <ObjectKind, double>{
-  ObjectKind.wild: 0.06,
-  ObjectKind.bomb: 0.1,
-  ObjectKind.coin: 0.07,
-  ObjectKind.chameleon: 0.1,
-};
