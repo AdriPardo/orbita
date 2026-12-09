@@ -44,7 +44,7 @@ class GameplayArgs {
 /// pushed back so the player learns the one verb (tap to jump) first.
 RoundConfig tutorialConfig() {
   return RoundConfig(
-    shipSpeed: 0.46,
+    shipSpeed: 0.38,
     novelties: <NoveltyStep>[
       for (final NoveltyStep step in defaultNoveltySteps)
         NoveltyStep(step.novelty, landings: step.landings + 6),

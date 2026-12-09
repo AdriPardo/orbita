@@ -12,7 +12,6 @@ import 'package:orbita/progression/cosmetics.dart';
 import 'package:orbita/progression/missions.dart';
 import 'package:orbita/progression/player_progress.dart';
 import 'package:orbita/progression/player_save.dart';
-import 'package:orbita/rules/belt_object.dart';
 import 'package:orbita/rules/object_color.dart';
 import 'package:orbita/services/analytics.dart';
 import 'package:orbita/services/orbita_services.dart';
@@ -20,6 +19,8 @@ import 'package:orbita/shell/strings.dart';
 import 'package:orbita/shell/orbita_app.dart';
 import 'package:orbita/shell/orbita_colors.dart';
 import 'package:orbita/shell/orbita_theme.dart';
+
+import 'support/driver.dart';
 
 /// Store frames. Off unless STORE_SCREENSHOTS=1, so `flutter test` stays fast.
 ///
@@ -81,31 +82,26 @@ void main() {
         ),
         _Shot(
           '02_play',
-          s.es ? 'Cuatro cintas' : 'Four belts',
-          s.es
-              ? 'Clasifica el más cercano al final.'
-              : 'Sort the one closest to the end.',
+          s.es ? 'Un toque, un salto' : 'One tap, one jump',
+          s.es ? 'Salta de órbita en órbita.' : 'Hop from orbit to orbit.',
           (WidgetTester tester) async {
             await _openPlay(tester, s);
             final OrbitaPlayfield game = _playfield(tester);
-            await _reach(tester, game, 192);
-            game.pauseRound();
-            await tester.pump(const Duration(milliseconds: 2600));
-            game.resumeRound();
-            _fillBelts(game);
+            await _reach(tester, game, Novelty.drifting);
+            autoplay(game, 3, immortal: true);
             await tester.pump();
           },
         ),
         _Shot(
           '03_splash',
-          s.es ? 'Nuevo color' : 'A new color',
+          s.es ? '¡Meteoritos!' : 'Meteors!',
           s.es
-              ? 'Y un cubo nuevo a la derecha.'
-              : 'And a new bin on the right.',
+              ? 'Cada vez más rápido. Sin techo.'
+              : 'Faster and faster. No limit.',
           (WidgetTester tester) async {
             await _openPlay(tester, s);
             final OrbitaPlayfield game = _playfield(tester);
-            await _reach(tester, game, 35.15);
+            await _reach(tester, game, Novelty.meteor);
             await tester.pump(const Duration(milliseconds: 200));
           },
         ),
@@ -248,52 +244,17 @@ OrbitaPlayfield _playfield(WidgetTester tester) {
       .game!;
 }
 
-/// Plays forward without painting, topping up lives so the shot reaches
-/// late game. [clock] is the difficulty clock in seconds.
+/// Plays forward without painting, topping up lives, until [novelty] joins.
 Future<void> _reach(
   WidgetTester tester,
   OrbitaPlayfield game,
-  double clock,
+  Novelty novelty,
 ) async {
-  var pointer = 1000;
-  while (game.round.difficultyClock < clock && !game.round.isGameOver) {
-    for (var step = 0; step < 25; step++) {
-      game.update(0.02);
-      final BeltObject? lead = game.round.lead;
-      if (lead != null &&
-          lead.kind != ObjectKind.bomb &&
-          lead.position > 0.74) {
-        game.pressContainer(pointer, lead.color);
-        game.releasePointer(pointer);
-        pointer += 1;
-      }
-    }
-    game.round.lives = 3;
+  var guard = 0;
+  while (!game.round.unlocked.contains(novelty) && guard++ < 4000) {
+    autoplay(game, 0.5, immortal: true);
     await tester.pump(const Duration(milliseconds: 1));
   }
-}
-
-/// Places a full set of objects on the four belts.
-void _fillBelts(OrbitaPlayfield game) {
-  const List<ObjectColor> colors = <ObjectColor>[
-    ObjectColor.red,
-    ObjectColor.blue,
-    ObjectColor.yellow,
-    ObjectColor.green,
-    ObjectColor.purple,
-    ObjectColor.red,
-    ObjectColor.blue,
-    ObjectColor.yellow,
-  ];
-  for (var i = 0; i < colors.length; i++) {
-    game.round.spawn(
-      color: colors[i],
-      lane: i % 4,
-      position: 0.18 + (i ~/ 4) * 0.38 + (i % 4) * 0.04,
-      kind: i == 3 ? ObjectKind.wild : ObjectKind.normal,
-    );
-  }
-  game.syncHud();
 }
 
 Future<void> _loadRoboto(WidgetTester tester) async {

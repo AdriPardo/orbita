@@ -12,7 +12,6 @@ import 'package:orbita/online/online_models.dart';
 import 'package:orbita/online/online_service.dart';
 import 'package:orbita/progression/player_progress.dart';
 import 'package:orbita/progression/player_save.dart';
-import 'package:orbita/rules/belt_object.dart';
 import 'package:orbita/rules/object_color.dart';
 import 'package:orbita/services/ad_gateway.dart';
 import 'package:orbita/services/analytics.dart';
@@ -26,6 +25,7 @@ import 'package:orbita/shell/orbita_widgets.dart';
 
 import 'online_test.dart' show FakeOnline;
 import 'purchases_test.dart' show FakeStore;
+import 'support/driver.dart';
 
 /// Phone-size previews of the main screens, for design review.
 /// Off unless UI_PREVIEW=1.
@@ -132,23 +132,6 @@ void main() {
           find.byType(GameWidget<OrbitaPlayfield>),
         )
         .game!;
-  }
-
-  /// Plays the round forward perfectly without rendering, sorting each lead
-  /// object late (in the perfect zone) and letting bombs pass.
-  void autoplay(OrbitaPlayfield game, double seconds) {
-    var pointer = 1000;
-    for (double t = 0; t < seconds; t += 0.02) {
-      game.update(0.02);
-      final BeltObject? lead = game.round.lead;
-      if (lead != null &&
-          lead.kind != ObjectKind.bomb &&
-          lead.position > 0.74) {
-        game.pressContainer(pointer, lead.color);
-        game.releasePointer(pointer);
-        pointer += 1;
-      }
-    }
   }
 
   const PlayerSave veteran = PlayerSave(
@@ -325,7 +308,7 @@ void main() {
     await shot(tester, '02_tutorial');
   });
 
-  testWidgets('late round with more belts and colors', (tester) async {
+  testWidgets('late round with meteors and moving planets', (tester) async {
     if (!on) return;
     await fonts(tester);
     await boot(tester, save: veteran);
@@ -334,38 +317,25 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     final OrbitaPlayfield game = playfield(tester);
 
-    /// Plays until the difficulty clock passes [clock], topping lives up so
-    /// the preview bot reaches the late game.
-    Future<void> reach(double clock, String name) async {
-      while (game.round.difficultyClock < clock) {
-        autoplay(game, 0.5);
-        game.round.lives = 3;
+    /// Plays until [novelty] has joined, topping lives up so the preview bot
+    /// reaches the late game, then lets the sky move a little.
+    Future<void> reach(Novelty novelty, String name, {double extra = 3}) async {
+      var guard = 0;
+      while (!game.round.unlocked.contains(novelty) && guard++ < 4000) {
+        autoplay(game, 0.5, immortal: true);
       }
+      autoplay(game, extra, immortal: true);
       for (var i = 0; i < 14; i++) {
         await tester.pump(const Duration(milliseconds: 30));
       }
       await shot(tester, name);
     }
 
-    await reach(35.1, '03_new_color');
-    await reach(48, '04_two_belts');
-    await reach(110.1, '10_three_belts');
-    await reach(200, '11_four_belts');
-    while (!game.round.swapsActive) {
-      autoplay(game, 0.05);
-      game.round.lives = 3;
-    }
-    for (var i = 0; i < 14; i++) {
-      await tester.pump(const Duration(milliseconds: 30));
-    }
-    await shot(tester, '12_swap_unlock');
-    // Play until two containers are warned, well into the warning.
-    while (game.round.pendingSwap == null || game.round.swapWarningLeft > 1.2) {
-      autoplay(game, 0.05);
-      game.round.lives = 3;
-    }
-    await tester.pump(const Duration(milliseconds: 30));
-    await shot(tester, '12_swap_warning');
+    await reach(Novelty.coin, '03_gold_moons');
+    await reach(Novelty.meteor, '04_meteors', extra: 4);
+    await reach(Novelty.drifting, '10_drifting');
+    await reach(Novelty.unstable, '11_unstable');
+    await reach(Novelty.tight, '12_tight_orbits');
   });
 
   testWidgets('results', (tester) async {
@@ -376,12 +346,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     final OrbitaPlayfield game = playfield(tester);
-    autoplay(game, 70);
-    for (var i = 0; i < 3; i++) {
-      game.round.objects.clear();
-      game.round.spawn(color: ObjectColor.red, position: 0.3);
-      game.pressContainer(9000 + i, ObjectColor.blue);
-    }
+    autoplay(game, 70, immortal: true);
+    loseAll(game);
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));
     await shot(tester, '05_results');
@@ -399,12 +365,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     final OrbitaPlayfield game = playfield(tester);
-    autoplay(game, 70);
-    for (var i = 0; i < 3; i++) {
-      game.round.objects.clear();
-      game.round.spawn(color: ObjectColor.red, position: 0.3);
-      game.pressContainer(9000 + i, ObjectColor.blue);
-    }
+    autoplay(game, 70, immortal: true);
+    loseAll(game);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1500));
     await shot(tester, '22_continue_offer');
@@ -587,12 +549,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     final OrbitaPlayfield game = playfield(tester);
-    autoplay(game, 25);
-    for (var i = 0; i < 3; i++) {
-      game.round.objects.clear();
-      game.round.spawn(color: ObjectColor.red, position: 0.3);
-      game.pressContainer(9000 + i, ObjectColor.blue);
-    }
+    autoplay(game, 25, immortal: true);
+    loseAll(game);
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));
     await shot(tester, '19_league_invite');

@@ -12,10 +12,11 @@ import 'package:orbita/progression/player_progress.dart';
 import 'package:orbita/progression/player_save.dart';
 import 'package:orbita/progression/save_store.dart';
 import 'package:orbita/progression/shop.dart';
-import 'package:orbita/rules/difficulty.dart';
-import 'package:orbita/rules/object_color.dart';
 import 'package:orbita/rules/round.dart';
 import 'package:orbita/rules/round_config.dart';
+
+import 'support/driver.dart';
+
 import 'package:orbita/rules/round_result.dart';
 
 void main() {
@@ -131,31 +132,19 @@ void main() {
 
   test('a finished round pays coins once and a challenge pays once', () {
     final PlayerProgress progress = PlayerProgress();
-    final Round round = Round(
-      config: const RoundConfig(
-        spawnInterval: 30,
-        difficultySteps: <DifficultyStep>[],
-      ),
-    );
-    for (var i = 0; i < 5; i++) {
-      round.spawn(color: ObjectColor.red, position: 0.2);
-      round.classify(ObjectColor.red);
-    }
-    expect(round.score, 60);
-    // Round challenges are hard now: a 60-point start completes none.
+    final Round round = quietRound();
+    land(round, 5);
+    final int points = round.score;
+    expect(points, greaterThanOrEqualTo(50));
+    // Round challenges are hard: a 5-landing start completes none.
     expect(progress.observe(round), isEmpty);
     expect(progress.save.coins, 0);
 
-    round.spawn(color: ObjectColor.red, position: 0.2);
-    round.classify(ObjectColor.blue);
-    round.spawn(color: ObjectColor.red, position: 0.2);
-    round.classify(ObjectColor.blue);
-    round.spawn(color: ObjectColor.red, position: 0.2);
-    round.classify(ObjectColor.blue);
+    miss(round, 3);
     expect(round.isGameOver, isTrue);
 
     final RoundSettlement settlement = progress.finish(round);
-    expect(settlement.roundCoins, progress.economy.coinsForRound(60));
+    expect(settlement.roundCoins, progress.economy.coinsForRound(points));
     expect(settlement.challengeIds, contains('games.1'));
     expect(
       progress.save.completedChallenges.where((String id) => id == 'games.1'),
@@ -163,7 +152,7 @@ void main() {
     );
     expect(progress.save.totalGames, 1);
     final int coins =
-        progress.economy.coinsForRound(60) +
+        progress.economy.coinsForRound(points) +
         challengeById('games.1')!.rewardCoins;
     expect(progress.save.coins, coins);
     expect(progress.observe(round), isEmpty);
@@ -189,15 +178,15 @@ void main() {
         isTrue,
       );
       expect(
-        challengeMet(challengeById('combo.25')!, result, totalGames: 0),
+        challengeMet(challengeById('combo.15')!, result, totalGames: 0),
         isTrue,
       );
       expect(
-        challengeMet(challengeById('clean.30')!, result, totalGames: 0),
+        challengeMet(challengeById('clean.15')!, result, totalGames: 0),
         isTrue,
       );
       expect(
-        challengeMet(challengeById('objects.100')!, result, totalGames: 0),
+        challengeMet(challengeById('objects.40')!, result, totalGames: 0),
         isTrue,
       );
       expect(
@@ -272,13 +261,12 @@ void main() {
     expect(look.objectShape, ObjectShape.diamond);
     expect(look.background, isNot(Presentation.classic.background));
 
-    const RoundConfig config = RoundConfig(difficultySteps: <DifficultyStep>[]);
+    const RoundConfig config = RoundConfig(novelties: <NoveltyStep>[]);
     final Round round = Round(config: config);
-    round.spawn(color: ObjectColor.red, position: 0.4);
-    round.classify(ObjectColor.red);
-    expect(round.score, config.pointsPerCorrect);
+    expect(round.shipSpeed, config.shipSpeed);
+    land(round);
+    expect(round.score, greaterThanOrEqualTo(config.pointsPerLanding));
     expect(round.lives, config.startingLives);
-    expect(round.beltSpeed, config.beltSpeed);
 
     expect(
       buyCosmetic(const PlayerSave.initial(), CosmeticIds.themeTide).denial,
@@ -292,13 +280,10 @@ void main() {
 
   test('second chance restores one life once and slow motion wears off', () {
     const RoundConfig config = RoundConfig(
-      beltSpeed: 1,
-      spawnInterval: 30,
-      difficultySteps: <DifficultyStep>[],
+      novelties: <NoveltyStep>[],
       slowMotionFactor: 0.5,
       slowMotionSeconds: 1,
       speedGrowth: 0,
-      gapGrowth: 0,
     );
     final Round round = Round(config: config);
     PlayerSave save = const PlayerSave.initial().copyWith(
@@ -309,8 +294,7 @@ void main() {
     const SlowMotionBooster slow = SlowMotionBooster();
     expect(chance.canUse(round, save), isFalse);
 
-    round.spawn(color: ObjectColor.red, position: 0.2);
-    round.classify(ObjectColor.blue);
+    miss(round);
     expect(round.lives, 2);
     save = chance.use(round, save)!;
     expect(round.lives, 3);
@@ -318,18 +302,14 @@ void main() {
     expect(save.secondChanceCharges, 1);
     expect(chance.use(round, save), isNull);
 
-    round.spawn(color: ObjectColor.red, position: 0);
+    final double normal = round.shipSpeed;
     expect(slow.use(round, save), isNotNull);
     round.tick(0.4);
-    expect(round.beltSpeed, 0.5);
-    expect(round.spawnInterval, 30);
-    expect(round.objects.last.position, closeTo(0.2, 0.000001));
+    expect(round.shipSpeed, closeTo(normal * 0.5, 0.05));
     round.tick(0.4);
-    expect(round.elapsed, closeTo(0.8, 0.000001));
-    expect(round.beltSpeed, 0.5);
+    expect(round.shipSpeed, closeTo(normal * 0.5, 0.05));
     round.tick(0.4);
-    expect(round.beltSpeed, 1);
-    expect(round.score, 0);
+    expect(round.slowMotionActive, isFalse);
     expect(round.lives, 3);
   });
 }

@@ -25,7 +25,7 @@ class RoundConfig {
   const RoundConfig({
     this.pointsPerLanding = 10,
     this.startingLives = 3,
-    this.shipSpeed = 0.62,
+    this.shipSpeed = 0.5,
     this.launchFactor = 1.75,
     this.speedGrowth = 0.006,
     this.gapGrowth = 0.0025,
@@ -34,7 +34,7 @@ class RoundConfig {
     this.maxGap = 0.46,
     this.minRadius = 0.05,
     this.maxRadius = 0.075,
-    this.orbitMargin = 0.095,
+    this.orbitMargin = 0.11,
     this.perfectShare = 0.4,
     this.perfectBonus = 5,
     this.combos = defaultComboTable,
