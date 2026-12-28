@@ -38,6 +38,11 @@ class PlayfieldLabels {
 /// on [round]. A tap anywhere launches the ship. A long frame is clamped so
 /// one hitch cannot throw the ship off the screen.
 class OrbitaPlayfield extends FlameGame {
+  /// Font family for the text drawn on the canvas ("+10", "Perfecto").
+  /// Null uses the platform default. Screenshot tests set it to a loaded
+  /// font, because the test binding's default draws every letter as a box.
+  static String? fontFamily;
+
   OrbitaPlayfield({
     Round? round,
     Presentation? presentation,
@@ -1081,6 +1086,7 @@ class _FloatingText extends Component with _Transient {
            text: text,
            style: TextStyle(
              color: color,
+             fontFamily: OrbitaPlayfield.fontFamily,
              fontSize: size,
              fontWeight: FontWeight.w900,
              shadows: const <Shadow>[

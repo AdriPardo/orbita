@@ -51,6 +51,7 @@ void main() {
   final String prefix = device == 'phone' ? lang : '${lang}_$device';
 
   Future<void> fonts(WidgetTester tester) async {
+    OrbitaPlayfield.fontFamily = 'Roboto';
     final String root = Platform.environment['FLUTTER_ROOT']!;
     final String base = '$root/bin/cache/artifacts/material_fonts';
     await tester.runAsync(() async {

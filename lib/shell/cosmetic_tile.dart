@@ -6,8 +6,8 @@ import 'package:orbita/shell/strings.dart';
 import 'package:orbita/shell/orbita_colors.dart';
 import 'package:orbita/shell/orbita_widgets.dart';
 
-/// Small preview of a cosmetic: theme colors, an object shape, a bin, or a
-/// belt pattern.
+/// Small preview of a cosmetic: theme colors with an orbit, a planet look,
+/// a rocket, or a trail.
 class CosmeticPreview extends StatelessWidget {
   const CosmeticPreview({required this.cosmetic, super.key});
 
@@ -33,25 +33,7 @@ class CosmeticPreview extends StatelessWidget {
               colors: <Color>[colors.background, colors.backgroundBottom],
             ),
           ),
-          alignment: Alignment.center,
-          child: Container(
-            width: 18,
-            height: 36,
-            decoration: BoxDecoration(
-              color: colors.belt,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: colors.rail, width: 2),
-            ),
-            alignment: Alignment.center,
-            child: Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: OrbitaColors.sorting[0],
-                shape: BoxShape.circle,
-              ),
-            ),
-          ),
+          child: CustomPaint(painter: _OrbitPainter(colors.rail)),
         );
       case CosmeticSlot.objectSkin:
         return SizedBox(
@@ -64,11 +46,17 @@ class CosmeticPreview extends StatelessWidget {
           width: 48,
           height: 48,
           decoration: BoxDecoration(
-            color: OrbitaColors.sorting[1],
+            color: OrbitaColors.surfaceHigh,
             borderRadius: BorderRadius.circular(12),
             border: cosmetic.id == CosmeticIds.containerSlim
-                ? Border.all(color: OrbitaColors.cream, width: 3)
+                ? Border.all(color: OrbitaColors.sorting[0], width: 2)
                 : null,
+          ),
+          child: Icon(
+            cosmetic.id == CosmeticIds.containerSlim
+                ? Icons.flight_rounded
+                : Icons.rocket_launch_rounded,
+            color: OrbitaColors.cream,
           ),
         );
       case CosmeticSlot.title:
@@ -105,6 +93,42 @@ class CosmeticPreview extends StatelessWidget {
         );
     }
   }
+}
+
+/// A tilted orbit with one planet on it, in the theme's orbit color.
+class _OrbitPainter extends CustomPainter {
+  _OrbitPainter(this.orbit);
+
+  final Color orbit;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset c = size.center(Offset.zero);
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(-0.4);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset.zero,
+        width: size.width * 0.72,
+        height: size.height * 0.36,
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = orbit,
+    );
+    canvas.restore();
+    canvas.drawCircle(c, size.width * 0.11, Paint()..color = OrbitaColors.sun);
+    canvas.drawCircle(
+      c + Offset(size.width * 0.3, -size.height * 0.13),
+      size.width * 0.06,
+      Paint()..color = OrbitaColors.sorting[0],
+    );
+  }
+
+  @override
+  bool shouldRepaint(_OrbitPainter oldDelegate) => oldDelegate.orbit != orbit;
 }
 
 class _ShapePainter extends CustomPainter {

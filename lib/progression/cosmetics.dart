@@ -102,15 +102,15 @@ const List<Cosmetic> cosmeticCatalog = <Cosmetic>[
   Cosmetic(
     id: CosmeticIds.themeTide,
     slot: CosmeticSlot.theme,
-    name: 'Tide',
-    detail: 'A cooler sky. Planet colors stay the same.',
+    name: 'Nebula',
+    detail: 'A cool blue nebula. Planet colors stay the same.',
     coinPrice: 250,
   ),
   Cosmetic(
     id: CosmeticIds.themeEmber,
     slot: CosmeticSlot.theme,
-    name: 'Ember',
-    detail: 'A warmer sky. Planet colors stay the same.',
+    name: 'Supernova',
+    detail: 'The warm glow of a dying star. Planet colors stay the same.',
     coinPrice: 350,
   ),
   Cosmetic(
@@ -137,8 +137,8 @@ const List<Cosmetic> cosmeticCatalog = <Cosmetic>[
   Cosmetic(
     id: CosmeticIds.themeCandy,
     slot: CosmeticSlot.theme,
-    name: 'Candy',
-    detail: 'A sweet purple nebula.',
+    name: 'Pulsar',
+    detail: 'A purple pulsar.',
     coinPrice: 600,
   ),
   Cosmetic(
@@ -401,8 +401,8 @@ const List<Cosmetic> cosmeticCatalog = <Cosmetic>[
   Cosmetic(
     id: CosmeticIds.themeMint,
     slot: CosmeticSlot.theme,
-    name: 'Mint',
-    detail: 'Fresh mint with white orbits.',
+    name: 'Comet',
+    detail: 'Comet green with white orbits.',
     coinPrice: 800,
   ),
   Cosmetic(

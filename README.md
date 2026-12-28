@@ -59,6 +59,8 @@ Read `Documentation/ARCHITECTURE.md` before adding systems. Read `Documentation/
 
 ## Still to set up (one time, outside the code)
 
+The step-by-step version, in Spanish with links, is `docs/LANZAMIENTO.md`.
+
 1. **GitHub secrets** in this repo (Settings > Secrets and variables > Actions). The App Store Connect key (`APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY`) and the Play service account (`PLAY_SERVICE_ACCOUNT_JSON`) can be the same as Tangle's. The signing bootstrap workflows create the iOS distribution certificate and the Android upload keystore (`docs/ios-release.md`, `docs/play-release.md`).
 2. **App Store Connect:** register the bundle id `com.orbitaapp.game` and create the app (name "ORBITA: Salta de órbita"). The upload finds it by bundle id.
 3. **Google Play Console:** create the app with package `com.orbitaapp.game`.

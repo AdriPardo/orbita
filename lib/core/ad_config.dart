@@ -11,7 +11,8 @@ import 'package:flutter/foundation.dart';
 /// docs/admob-setup.md.
 abstract final class AdConfig {
   // Production ad units. Used only in release builds. Empty until Orbita has
-  // its own AdMob app: release builds then fall back to Google's test units.
+  // its own AdMob app: release builds then show no ads at all (see
+  // [unitsReady]), because AdMob forbids test ads in a store build.
   static const String _androidInterstitial = '';
   static const String _androidRewarded = '';
   static const String _iosInterstitial = '';
@@ -45,6 +46,15 @@ abstract final class AdConfig {
       (_ios
           ? _iosInterstitial.isEmpty || _iosRewarded.isEmpty
           : _androidInterstitial.isEmpty || _androidRewarded.isEmpty);
+
+  /// False only in a release build whose platform still lacks its real
+  /// units. [ReleaseFlags.ads] reads it, so such a build never asks for ad
+  /// consent, never loads an ad and does not sell "remove ads".
+  static bool get unitsReady =>
+      !_useRealUnits ||
+      (_ios
+          ? _iosInterstitial.isNotEmpty && _iosRewarded.isNotEmpty
+          : _androidInterstitial.isNotEmpty && _androidRewarded.isNotEmpty);
 
   static String _pick(String real, String test) =>
       _useRealUnits && real.isNotEmpty ? real : test;

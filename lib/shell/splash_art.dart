@@ -140,9 +140,7 @@ class SplashPainter extends CustomPainter {
 
   static final List<double> _stars = () {
     final math.Random random = math.Random(11);
-    return <double>[
-      for (var i = 0; i < 140 * 4; i++) random.nextDouble(),
-    ];
+    return <double>[for (var i = 0; i < 140 * 4; i++) random.nextDouble()];
   }();
 
   void _paintBackground(Canvas canvas, Size size, Offset c, double u) {
@@ -158,9 +156,8 @@ class SplashPainter extends CustomPainter {
       final Offset from = c + (at - c) * (1 - warp * 0.8);
       final double twinkle =
           0.5 + 0.5 * math.sin(loop * 2 * math.pi * 2 + _stars[i + 3] * 9);
-      star.color = const Color(
-        0xFFFFF8EC,
-      ).withValues(alpha: (0.25 + 0.55 * twinkle) * (1 - warp * 0.5));
+      star.color = const Color(0xFFFFF8EC)
+          .withValues(alpha: (0.25 + 0.55 * twinkle) * (1 - warp * 0.5));
       final double r = 0.6 + _stars[i + 2] * 1.6;
       if (warp > 0.05) {
         star

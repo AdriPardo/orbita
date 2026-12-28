@@ -742,17 +742,21 @@ class _GameplayScreenState extends State<GameplayScreen>
                     child: Stack(
                       children: <Widget>[
                         Positioned.fill(
-                          child: GameWidget<OrbitaPlayfield>(
-                            game: game,
-                            autofocus: false,
+                          // Planets near the top edge must not paint over
+                          // the score and lives above the playfield.
+                          child: ClipRect(
+                            child: GameWidget<OrbitaPlayfield>(
+                              game: game,
+                              autofocus: false,
+                            ),
                           ),
                         ),
                         if (_splash != null)
                           Positioned.fill(
                             child: IgnorePointer(
                               child: Align(
-                                // High on the belts, so the objects about to
-                                // reach the bins stay in sight.
+                                // High in the sky, so the rocket and the
+                                // next orbit stay in sight.
                                 alignment: const Alignment(0, -0.55),
                                 child: _SplashView(
                                   key: ValueKey<int>(_splashSerial),

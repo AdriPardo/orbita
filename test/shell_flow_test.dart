@@ -101,8 +101,8 @@ void main() {
 
       await openRoute(tester, 'Shop');
       expect(find.text('Extra life'), findsOneWidget);
-      await tester.scrollUntilVisible(find.text('Tide').last, 300);
-      expect(find.text('Tide'), findsWidgets);
+      await tester.scrollUntilVisible(find.text('Nebula').last, 300);
+      expect(find.text('Nebula'), findsWidgets);
       expect(find.text('250'), findsWidgets);
       // The test store is offline, so no real-money product is listed.
       expect(find.text('Coin packs'), findsNothing);

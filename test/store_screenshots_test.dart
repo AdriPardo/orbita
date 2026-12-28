@@ -29,7 +29,7 @@ import 'support/driver.dart';
 /// ```
 ///
 /// STORE_SCREENSHOTS_SET=apple or =play writes only that store's frames
-/// (default: both). Google Play tablet frames go to
+/// (default: both). Google Play phone and tablet frames go to
 /// `android/fastlane/metadata/android/<locale>/images/` in fastlane's layout.
 void main() {
   testWidgets('writes App Store screenshots when asked', (tester) async {
@@ -37,6 +37,7 @@ void main() {
       return;
     }
     await _loadRoboto(tester);
+    OrbitaPlayfield.fontFamily = 'Roboto';
 
     const List<_LocaleShots> locales = <_LocaleShots>[
       _LocaleShots(Locale('en'), 'en-US', Strings.english),
@@ -50,8 +51,15 @@ void main() {
         _Canvas('iphone69', Size(1320, 2868), Size(402, 874), 3),
         _Canvas('ipad13', Size(2064, 2752), Size(1032, 1376), 2),
       ],
-      // Google Play tablet sets, 7" and 10", portrait.
+      // Google Play phone set (required), then the 7" and 10" tablet sets.
       if (only != 'apple') ...const <_Canvas>[
+        _Canvas(
+          'play_phone',
+          Size(1080, 2340),
+          Size(360, 780),
+          3,
+          playFolder: 'phoneScreenshots',
+        ),
         _Canvas(
           'play7',
           Size(1200, 1920),

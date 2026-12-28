@@ -50,7 +50,8 @@ void miss(Round round, [int times = 1]) {
       if (round.isPaused) {
         round.resume();
       }
-      final bool ready = !round.ship.flying &&
+      final bool ready =
+          !round.ship.flying &&
           !round.frozen &&
           !round.shielded &&
           round.aim() == null;
