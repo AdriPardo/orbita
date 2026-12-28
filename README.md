@@ -13,10 +13,10 @@ Complete first release, not yet in the stores:
 - Adaptive difficulty, tutorial round, daily run
 - Levels, daily and weekly missions, login streak, achievements, challenges, titles
 - Coin shop with rockets, planets, trails and backgrounds, daily deal and boosters
-- AdMob (Google test ids until Orbita's own units are set in `lib/core/ad_config.dart`)
+- AdMob with ORBITA's production units in release (`lib/core/ad_config.dart`); debug and profile keep Google's test units
 - In-app purchases with product ids `com.orbitaapp.game.<id>` (`lib/services/catalog.dart`)
 - Push reminders, animated splash that asks for permissions once
-- Firebase leaderboards, weekly leagues and Google/Apple sign-in: hidden until `lib/core/firebase_config.dart` gets the keys of Orbita's own Firebase project
+- Firebase leaderboards and weekly leagues on project `orbita-game-app`. Google/Apple sign-in stays hidden until the OAuth client ids are set
 - Spanish and English
 
 ## Checks
@@ -64,6 +64,6 @@ The step-by-step version, in Spanish with links, is `docs/LANZAMIENTO.md`.
 1. **GitHub secrets** in this repo (Settings > Secrets and variables > Actions). The App Store Connect key (`APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY`) and the Play service account (`PLAY_SERVICE_ACCOUNT_JSON`) can be the same as Tangle's. The signing bootstrap workflows create the iOS distribution certificate and the Android upload keystore (`docs/ios-release.md`, `docs/play-release.md`).
 2. **App Store Connect:** register the bundle id `com.orbitaapp.game` and create the app (name "ORBITA: Salta de órbita"). The upload finds it by bundle id.
 3. **Google Play Console:** create the app with package `com.orbitaapp.game`.
-4. **Firebase:** a new project for Orbita, then its keys in `lib/core/firebase_config.dart` (`docs/online-setup.md`, `docs/firebase-setup.md`).
-5. **AdMob:** an Orbita app per platform and its ad units (`docs/admob-setup.md`). Until then the Google test ids are used.
+4. **Firebase:** project `orbita-game-app` is already in `lib/core/firebase_config.dart`. Deploy the backend and finish Auth, APNs and App Check (`docs/online-setup.md`, `docs/firebase-setup.md`). Keep `ENFORCE_APP_CHECK=false` until the metrics look verified.
+5. **AdMob:** ORBITA's app ids and units are already in the repo (`docs/admob-setup.md`). Link each app to its store listing after publish.
 6. **In-app products:** create the 8 products in both stores (`docs/in-app-purchases.md`).

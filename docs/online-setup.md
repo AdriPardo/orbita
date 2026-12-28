@@ -1,12 +1,12 @@
 # Rankings, ligas y cuentas (Firebase)
 
-El juego ya trae el código. Hasta que hagas estos pasos, la pantalla
-«Ligas y ranking» muestra «Los rankings necesitan conexión» y Ajustes no
-ofrece iniciar sesión. Nada se rompe: se sigue jugando igual.
+El juego ya trae el código y las claves del proyecto `orbita-game-app` en
+`lib/core/firebase_config.dart`. El inicio de sesión con Google o Apple sigue
+oculto hasta pegar los client ids de OAuth. App Check se queda con
+`ENFORCE_APP_CHECK=false` hasta que las métricas muestren peticiones
+verificadas.
 
-Proyecto: créalo en la consola de Firebase (nombre previsto `orbita-game`;
-si la consola añade un sufijo, usa el id que te dé). Hasta que
-`lib/core/firebase_config.dart` tenga las claves, ligas y cuentas siguen ocultas.
+Proyecto: `orbita-game-app`.
 
 ## Qué hay
 
@@ -145,7 +145,7 @@ Desde un ordenador con Node 22:
 cd backend
 npm --prefix functions ci
 npx firebase-tools login
-npx firebase-tools deploy --only functions,firestore --project orbita-game
+npx firebase-tools deploy --only functions,firestore --project orbita-game-app
 ```
 
 La primera vez tarda unos minutos y puede pedir que actives APIs (Cloud

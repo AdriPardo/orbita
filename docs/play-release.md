@@ -11,7 +11,7 @@ The Android application id is `com.orbitaapp.game`, the same as the iOS bundle i
 | `ANDROID_KEY_ALIAS` | Key alias. The bootstrap uses `upload`. |
 | `ANDROID_KEY_PASSWORD` | Password of that key. |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Play Console service-account JSON. Optional. When it is missing, the workflow keeps the `.aab` as an artifact and does not call Play. |
-| `GOOGLE_SERVICES_JSON` | Optional base64 of `google-services.json`. After the Firebase project exists, paste the Android keys into `lib/core/firebase_config.dart`. The native file is only applied when it is present. |
+| `GOOGLE_SERVICES_JSON` | Optional base64 of `google-services.json`. The Android keys of project `orbita-game-app` are already in `lib/core/firebase_config.dart`. The native file is only applied when it is present. |
 | `ANDROID_BOOTSTRAP_PASSWORD` | Only for the keystore bootstrap, when `SECRETS_ADMIN_TOKEN` is not set. A password you invent. It decrypts the artifact. |
 | `SECRETS_ADMIN_TOKEN` | Optional token that can write Actions secrets. When it is set, the bootstrap writes the four `ANDROID_*` secrets and uploads nothing. |
 
@@ -86,7 +86,7 @@ Create the app with package name `com.orbitaapp.game` if it does not exist yet. 
 
 Paste the privacy policy URL. Supply does not send it:
 
-`https://orbita-app.pages.dev/privacy/`
+`https://orbita-app-4ts.pages.dev/privacy/`
 
 ## Listing text
 

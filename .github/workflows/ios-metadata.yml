@@ -6,12 +6,12 @@ on:
       privacy_policy_url:
         description: Public https URL of the privacy page
         required: false
-        default: https://orbita-app.pages.dev/privacy/
+        default: https://orbita-app-4ts.pages.dev/privacy/
         type: string
       support_url:
         description: Public https URL of the support page
         required: false
-        default: https://orbita-app.pages.dev/support/
+        default: https://orbita-app-4ts.pages.dev/support/
         type: string
 
 permissions:

@@ -1,6 +1,6 @@
 # ORBITA — Game Design Document
 
-**Status:** Complete first release. One-tap orbit hopping with endless rising speed, novelties that arrive one at a time, levels, missions, streaks, achievements, a coin shop, AdMob ads, real-money purchases, push reminders, and Firebase leaderboards and weekly leagues (hidden until Firebase keys are set). Built from the Tangle codebase, keeping its decisions, with its own mechanic.
+**Status:** Complete first release. One-tap orbit hopping with endless rising speed, novelties that arrive one at a time, levels, missions, streaks, achievements, a coin shop, AdMob ads, real-money purchases, push reminders, and Firebase leaderboards and weekly leagues on project `orbita-game-app`. Built from the Tangle codebase, keeping its decisions, with its own mechanic.
 **Tagline:** One tap. One more orbit.
 **Platforms:** iOS and Android, portrait, one-handed touch.
 **Engine:** Flutter for screens, Flame for the playfield. Rules are pure Dart in `lib/rules`.

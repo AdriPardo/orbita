@@ -3,26 +3,24 @@
 Rankings, leagues and Google/Apple sign-in use the same project. Their
 setup is in [online-setup.md](online-setup.md).
 
-The game ships with Firebase Analytics wired in but inactive. It starts only
-when `lib/core/firebase_config.dart` has the keys for the platform **and** the
-player taps "Yes, share" on the first-launch card (or turns on the switch in
-Settings). Before that, nothing leaves the device.
+The game ships with Firebase Analytics wired to project `orbita-game-app`.
+It starts only when the player taps "Yes, share" on the first-launch card
+(or turns on the switch in Settings). Before that, nothing leaves the device.
 
-## 1. Create the project (about 10 minutes)
+## 1. Project
 
-1. Go to <https://console.firebase.google.com> and click **Create a project**.
-   Name it `Orbita`. When it asks about Google Analytics, keep it **on** and
-   pick or create an Analytics account. Choose your country for data sharing.
-2. In the project, click **Add app → iOS**. Bundle ID: `com.orbitaapp.game`.
-   Download `GoogleService-Info.plist`. Skip the SDK and code steps.
-3. Click **Add app → Android**. Package name: `com.orbitaapp.game`.
-   Download `google-services.json`. Skip the SDK and code steps.
-4. Optional but recommended: **Project settings → Integrations → Google
-   Analytics → Data retention**: 2 months, and turn off Google signals.
+The Firebase project is `orbita-game-app`, with iOS and Android apps for
+`com.orbitaapp.game`. The storage bucket is
+`orbita-game-app.firebasestorage.app`. Do not commit
+`GoogleService-Info.plist` or `google-services.json`.
 
-## 2. Add the keys
+Optional but recommended: **Project settings → Integrations → Google
+Analytics → Data retention**: 2 months, and turn off Google signals.
 
-Copy these values into `lib/core/firebase_config.dart`:
+## 2. Keys already in the repo
+
+`lib/core/firebase_config.dart` already has the keys of `orbita-game-app`.
+If you ever rotate them, copy these values from the console files:
 
 | Field | iOS (`GoogleService-Info.plist`) | Android (`google-services.json`) |
 | --- | --- | --- |
@@ -56,11 +54,10 @@ AdMob still needs `AD_ID` to show ads; the ads SDK adds that permission.
 
 ## Android native file
 
-`android/app/google-services.json` is not in the repository. After you create
-the Firebase project, paste the Android keys into `lib/core/firebase_config.dart`.
+`android/app/google-services.json` is not in the repository. The Android keys
+of project `orbita-game-app` are already in `lib/core/firebase_config.dart`.
 The game calls `Firebase.initializeApp` with those options, so a release
-build does not need the native file. Until the keys are filled in, Firebase
-stays off.
+build does not need the native file.
 
 The Google services Gradle plugin is applied only when
 `android/app/google-services.json` is present. To use that file in CI, set

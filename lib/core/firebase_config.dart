@@ -1,6 +1,6 @@
 import 'package:firebase_core/firebase_core.dart';
 
-/// Keys of the Firebase project, one app per platform.
+/// Keys of the Firebase project `orbita-game-app`, one app per platform.
 ///
 /// Empty means "not configured": the game does not start Firebase and sends
 /// nothing. Fill each block from the files the Firebase console gives:
@@ -14,19 +14,25 @@ import 'package:firebase_core/firebase_core.dart';
 /// These values identify the app to Firebase. They are not secrets, and the
 /// native config files are not needed because the options are passed here.
 abstract final class FirebaseConfig {
+  static const String projectId = 'orbita-game-app';
+  static const String messagingSenderId = '1082716986178';
+  static const String storageBucket = 'orbita-game-app.firebasestorage.app';
+
   static const FirebaseKeys ios = FirebaseKeys(
-    apiKey: '',
-    appId: '',
-    messagingSenderId: '',
-    projectId: '',
+    apiKey: 'AIzaSyBieZcCMrwBfZtDUwUhjetZt4lo6QtlXyY',
+    appId: '1:1082716986178:ios:8c09a5ad47f6a02b9846db',
+    messagingSenderId: messagingSenderId,
+    projectId: projectId,
+    storageBucket: storageBucket,
     iosBundleId: 'com.orbitaapp.game',
   );
 
   static const FirebaseKeys android = FirebaseKeys(
-    apiKey: '',
-    appId: '',
-    messagingSenderId: '',
-    projectId: '',
+    apiKey: 'AIzaSyDnCywWCKvH40dQRXC9wmHBzsCkRV2n4ag',
+    appId: '1:1082716986178:android:4f45ea20d0daaa159846db',
+    messagingSenderId: messagingSenderId,
+    projectId: projectId,
+    storageBucket: storageBucket,
   );
 
   /// Cloud Functions region. Must match `REGION` in backend/functions.
@@ -58,6 +64,7 @@ class FirebaseKeys {
     required this.appId,
     required this.messagingSenderId,
     required this.projectId,
+    this.storageBucket,
     this.iosBundleId,
   });
 
@@ -65,6 +72,7 @@ class FirebaseKeys {
   final String appId;
   final String messagingSenderId;
   final String projectId;
+  final String? storageBucket;
   final String? iosBundleId;
 
   bool get isComplete =>
@@ -80,6 +88,7 @@ class FirebaseKeys {
           appId: appId,
           messagingSenderId: messagingSenderId,
           projectId: projectId,
+          storageBucket: storageBucket,
           iosBundleId: iosBundleId,
         )
       : null;

@@ -6,17 +6,17 @@ import 'package:flutter/foundation.dart';
 /// keep Google's public test units so development never serves real ads.
 ///
 /// App ids in ios/Runner/Info.plist and
-/// android/app/src/main/AndroidManifest.xml are Google's test app ids until
-/// Orbita gets its own AdMob app. See
+/// android/app/src/main/AndroidManifest.xml are ORBITA's AdMob apps. See
 /// docs/admob-setup.md.
 abstract final class AdConfig {
-  // Production ad units. Used only in release builds. Empty until Orbita has
-  // its own AdMob app: release builds then show no ads at all (see
-  // [unitsReady]), because AdMob forbids test ads in a store build.
-  static const String _androidInterstitial = '';
-  static const String _androidRewarded = '';
-  static const String _iosInterstitial = '';
-  static const String _iosRewarded = '';
+  // Production ad units. Used only in release builds.
+  static const String _androidInterstitial =
+      'ca-app-pub-1413290666024098/6817475466';
+  static const String _androidRewarded =
+      'ca-app-pub-1413290666024098/3564149832';
+  static const String _iosInterstitial =
+      'ca-app-pub-1413290666024098/1756720472';
+  static const String _iosRewarded = 'ca-app-pub-1413290666024098/9628517818';
 
   // Google's public test units. Safe to load as often as you like.
   static const String testAndroidInterstitial =
