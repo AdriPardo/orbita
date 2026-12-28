@@ -1,6 +1,6 @@
 # ORBITA — Game Design Document
 
-**Status:** Complete first release. One-tap orbit hopping with endless rising speed, novelties that arrive one at a time, levels, missions, streaks, achievements, a coin shop, AdMob ads, real-money purchases, push reminders, and Firebase leaderboards and weekly leagues (hidden until Firebase keys are set). Built from the Tangle codebase, keeping its decisions, with its own mechanic.
+**Status:** Complete first release. One-tap orbit hopping with endless rising speed, novelties that arrive one at a time, levels, missions, streaks, achievements, a coin shop, AdMob ads, real-money purchases, push reminders, and Firebase leaderboards and weekly leagues on project `orbita-game-app`. Built from the Tangle codebase, keeping its decisions, with its own mechanic.
 **Tagline:** One tap. One more orbit.
 **Platforms:** iOS and Android, portrait, one-handed touch.
 **Engine:** Flutter for screens, Flame for the playfield. Rules are pure Dart in `lib/rules`.
@@ -88,11 +88,11 @@ A secondary mode. The structure must hold about 30 challenges defined as data, n
 - Reach a combo of 20
 - Finish a round with no mistakes
 - Reach 1000 points before a timer ends
-- Sort 100 objects correctly
+- Land on 100 planets
 
 ### Later modes
 
-New modes plug in beside Endless and Challenges. They do not rewrite the sorting rules.
+New modes plug in beside Endless and Challenges. They do not rewrite the orbit rules.
 
 ## 10. Economy
 
@@ -100,11 +100,11 @@ New modes plug in beside Endless and Challenges. They do not rewrite the sorting
 
 Cosmetics:
 
-- Object skins
-- Color themes
-- Container skins
+- Rockets
+- Planets
+- Trails
 - Backgrounds
-- Visual effects
+- Color themes
 
 Cosmetics never change speed, score, or lives.
 
@@ -156,31 +156,31 @@ All player-facing text is in Spanish and English (`lib/shell/strings.dart`), fol
 
 ### Gameplay HUD
 
-Score, personal best, lives, combo, pause, the conveyor, and the containers. The containers stay the most obvious control.
+Score, personal best, lives, combo, pause, the planets, and the rocket. The next orbit stays the most obvious target.
 
 ### Motion
 
-Spawn, travel, correct sort, wrong sort, lost life, combo step, game over, rewards. Animation never blocks input.
+Orbit, launch, landing, miss, lost life, combo step, game over, rewards. Animation never blocks input.
 
 ### Look
 
-Night-blue field with a gradient, chunky raised buttons, floating shapes in the menu, and a word mark in the five sorting colors. Objects have a shadow, a highlight, and their color symbol. Containers are raised and squash when an object lands. A correct sort flies the object into its container with a burst of particles and a floating score. The lead object has a pulsing ring.
+Deep-space field with stars, chunky raised buttons, and a colorful ORBITA word mark. Planets have rings and orbits. The rocket leaves on a straight line and is captured by the next orbit. A landing bursts particles and a floating score.
 
 ### Audio and haptics
 
-Music, correct (pitch rises with the combo), perfect, wrong, bomb, combo, fever, unlock, level up, button, reward, game over. Effects rotate through a pool of players so fast play does not cut sounds off. Music and effects have separate volume controls. Vibration: a light tap on a correct sort, medium on a milestone, heavy on a mistake, and an on/off switch in Settings.
+Music, landing (pitch rises with the combo), perfect, miss, meteor, combo, hyperspace, unlock, level up, button, reward, game over. Effects rotate through a pool of players so fast play does not cut sounds off. Music and effects have separate volume controls. Vibration: a light tap on a landing, medium on a milestone, heavy on a mistake, and an on/off switch in Settings.
 
 ## 12. Business model
 
-Free to play. The catalog and the placement rules are in the build. No ad or purchase SDK is linked, and normal play does not show a fake ad.
+Free to play, with AdMob ads and optional in-app purchases. The catalog and the placement rules are in the build.
 
-- Rewarded ads are opt-in. The local gateway completes one only when a debug or test double says so.
+- Rewarded ads are opt-in. A store build shows no ads until ORBITA has its own AdMob units.
 - Interstitials are allowed only between rounds, behind a frequency cap, never during a round, never at cold start, and never back to back.
 - Remove ads is a non-consumable at 3.99 EUR. It removes interstitials and keeps rewarded ads optional.
-- Coin packs are 0.99 / 2.99 / 4.99 EUR.
-- Store cosmetic themes are 1.99 to 3.99 EUR. Coin-priced looks are a separate offline shop.
+- Coin packs run from 0.99 to 19.99 EUR, plus a starter pack and a booster crate.
+- Coin-priced rockets, planets, trails and backgrounds stay in the offline shop.
 
-No subscriptions. Prices live on `storeCatalog`. `adsRemoved` in the save is a local presentation flag. The store has to restore it later. Continue once, double coins, and an extra daily reward are granted only when the gateway reports completion.
+No subscriptions. Prices live on `storeCatalog`. Product ids are `com.orbitaapp.game.<id>`. Continue once, double coins, and an extra daily reward are granted only when the gateway reports completion.
 
 ## 13. Analytics hypotheses
 
@@ -212,7 +212,7 @@ Early targets, treated as hypotheses rather than promises:
 
 ## 15. MVP acceptance
 
-The MVP is accepted when a player can start from the menu, see objects move on the conveyor, sort them, gain points, lose lives, build combos, feel difficulty rise, reach game over at zero lives, see the final score, keep a personal best, and play again. The build runs offline and compiles for iOS and Android. Ads and store submission are not required for that acceptance.
+The first release is accepted when a player can start from the menu, hop from orbit to orbit, gain points, lose lives, build combos, feel difficulty rise, reach game over at zero lives, see the final score, keep a personal best, and play again. The build runs offline and compiles for iOS and Android.
 
 ## 16. Priority
 

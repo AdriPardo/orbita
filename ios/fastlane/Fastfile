@@ -504,6 +504,10 @@ platform :ios do
       ["es-ES", "en-US"].each do |locale|
         File.write(File.join(staged, locale, "privacy_url.txt"), "#{privacy}\n")
         File.write(File.join(staged, locale, "support_url.txt"), "#{support}\n")
+        marketing = File.join(repo_root, "fastlane/metadata/#{locale}/marketing_url.txt")
+        if File.exist?(marketing)
+          FileUtils.cp(marketing, File.join(staged, locale, "marketing_url.txt"))
+        end
       end
       # Notes without a contact make Apple reject appStoreReviewDetail.
       # Contact stays out of the repo. Paste the notes from docs/ios-release.md.

@@ -1,17 +1,8 @@
-# Anuncios con AdMob: qué hay que crear
+# Anuncios con AdMob
 
-Los IDs reales de AdMob ya están configurados (cuenta
-`ca-app-pub-1413290666024098`). En las builds de **release** el juego carga
-esos bloques. En **debug** y **profile** sigue usando los IDs de prueba de
-Google, para que el desarrollo no sirva anuncios reales.
-
-Las apps de AdMob **aún no están vinculadas** a las fichas de las tiendas.
-Cuando ORBITA esté publicado, vincúlalas en AdMob para que termine la revisión
-de AdMob. Antes de probar una build de release en un dispositivo, regístralo
-como dispositivo de prueba (AdMob → Configuración → Dispositivos de prueba).
-
-Queda por hacer lo de abajo antes de publicar con anuncios de verdad: vincular
-las apps, mensajes de privacidad, `app-ads.txt` y las etiquetas de las tiendas.
+Los IDs reales de AdMob de ORBITA ya están en el código. En **debug** y
+**profile** el juego usa los IDs de prueba de Google. En **release** carga
+los bloques de producción.
 
 ## Qué hace el juego
 
@@ -25,8 +16,8 @@ las apps, mensajes de privacidad, `app-ads.txt` y las etiquetas de las tiendas.
   cada 3 rondas y cada 3 minutos, nunca en las 5 primeras partidas de un jugador
   nuevo, nunca al abrir la app y nunca justo después de que haya visto un vídeo
   con recompensa. Ajustable en `AdPolicy.store` (`lib/services/ad_policy.dart`).
-- **Quitar anuncios** (compra del otro PR) apaga los intersticiales. Los vídeos
-  con recompensa siguen, porque los elige el jugador.
+- **Quitar anuncios** apaga los intersticiales. Los vídeos con recompensa
+  siguen, porque los elige el jugador.
 - Sin red o sin vídeo cargado no aparece ningún botón de anuncio.
 - La música se silencia mientras hay un anuncio en pantalla.
 
@@ -43,25 +34,24 @@ primera partida. En los siguientes arranques, si ya está todo decidido, AdMob
 arranca en silencio. En Ajustes aparece "Privacidad de anuncios" cuando Google
 exige poder cambiar el consentimiento (EEE).
 
-## 1. Cuenta y apps en AdMob
-
-La cuenta y las dos apps (iOS y Android), con sus bloques intersticial y de
-recompensa, ya están creadas. IDs en el código:
+## 1. Apps y bloques
 
 - App iOS (`GADApplicationIdentifier` en `ios/Runner/Info.plist`):
-  `ca-app-pub-1413290666024098~8478918836`
+  `ca-app-pub-1413290666024098~5695965483`
 - App Android (`APPLICATION_ID` en `AndroidManifest.xml`):
-  `ca-app-pub-1413290666024098~5321051267`
-- Bloques (solo en release), en `lib/core/ad_config.dart`:
-  intersticial iOS `…/3226592159`, recompensa iOS `…/4419420174`,
-  intersticial Android `…/1701757490`, recompensa Android `…/2550758558`.
+  `ca-app-pub-1413290666024098~4567762829`
+- Bloques de producción, en `lib/core/ad_config.dart`:
+  intersticial iOS `ca-app-pub-1413290666024098/1756720472`,
+  recompensa iOS `ca-app-pub-1413290666024098/9628517818`,
+  intersticial Android `ca-app-pub-1413290666024098/6817475466`,
+  recompensa Android `ca-app-pub-1413290666024098/3564149832`.
 
-Pendiente:
+Pendiente, con tu cuenta:
 
 1. Completar los datos de pago y fiscales en AdMob (sin eso no cobras).
 2. **Vincular cada app a su ficha** de App Store / Play cuando estén
    publicadas, para que termine la revisión de AdMob.
-3. (Opcional) **Vincular a Firebase** el proyecto `orbita-75a6f`, para ver
+3. (Opcional) **Vincular a Firebase** el proyecto `orbita-game-app`, para ver
    ingresos junto a la analítica.
 4. Antes de probar una release en un dispositivo, añádelo en
    AdMob → Configuración → **Dispositivos de prueba**. No pulses tus propios
@@ -71,17 +61,20 @@ Pendiente:
 
 1. **RGPD (Reglamento europeo)**: crea un mensaje, añade las dos apps, idiomas
    español e inglés, enlace a la política:
-   <https://orbita-app.pages.dev/privacy/> y publícalo.
+   <https://orbita-app-4ts.pages.dev/privacy/> y publícalo.
 2. **Mensaje de explicación de IDFA (iOS)**: créalo y publícalo. Es la pantalla
    que Google enseña antes del aviso de Apple; mejora el porcentaje de "Permitir".
    Si no lo creas, el juego lanza igualmente el aviso de Apple.
 
 ## 4. app-ads.txt
 
-AdMob te da una línea tipo
-`google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0`. Súbela como
-`https://orbita-app.pages.dev/app-ads.txt` (la web de desarrollador de las
-fichas de las tiendas). Sin ese archivo AdMob reduce los anuncios que sirve.
+`docs/app-ads.txt` ya tiene la línea de la cuenta:
+
+`google.com, pub-1413290666024098, DIRECT, f08c47fec0942fa0`
+
+Está publicada en
+`https://orbita-app-4ts.pages.dev/app-ads.txt`. Si cambias el archivo, vuelve
+a publicar `docs/`. Sin ese archivo AdMob reduce los anuncios que sirve.
 
 ## 5. App Store Connect
 

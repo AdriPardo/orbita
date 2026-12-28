@@ -116,12 +116,14 @@ The store name is not the bare word ORBITA. Apple rejected that name because ano
 
 The six shots are the menu, a late round on four belts, a new-color splash, achievements, the coin shop with the daily deal, and daily plus weekly missions. None of them show an ad or a real-money purchase. The es-ES set uses the Spanish UI. The en-US set uses the English UI. Apple scales a 6.9-inch set to the smaller iPhone sizes, so there is no separate 6.5-inch set. The app runs on iPad too, so App Store Connect also needs the 13-inch iPad set; it is captured on a 1032×1376 iPad screen, where `TabletFrame` scales the phone layouts up.
 
-Privacy and support are live. Do not use `orbita-app.pages.dev` without the `-5wa` suffix; that host belongs to someone else.
+Privacy and support are live on Cloudflare Pages.
 
-- Privacy: `https://orbita-app.pages.dev/privacy/`
-- Support: `https://orbita-app.pages.dev/support/`
+- Privacy: `https://orbita-app-4ts.pages.dev/privacy/`
+- Support: `https://orbita-app-4ts.pages.dev/support/`
+- Marketing: `https://orbita-app-4ts.pages.dev/`
+- Delete account: `https://orbita-app-4ts.pages.dev/delete-account/`
 
-Those URLs are in `privacy_url.txt` and `support_url.txt` for `es-ES` and `en-US`. There is no marketing URL. The upload lane still requires the workflow inputs and rejects a placeholder host. Pass the same two URLs when you start **iOS metadata**.
+Those URLs are in `privacy_url.txt`, `support_url.txt` and `marketing_url.txt` for `es-ES` and `en-US`. The upload lane still requires the workflow inputs and rejects a placeholder host. Pass the same privacy and support URLs when you start **iOS metadata**.
 
 The pages in the repo are `docs/privacy/index.html` and `docs/support/index.html`.
 
@@ -153,8 +155,8 @@ Inputs:
 
 Inputs are prefilled, so Run workflow is enough:
 
-- `privacy_policy_url` — `https://orbita-app.pages.dev/privacy/`
-- `support_url` — `https://orbita-app.pages.dev/support/`
+- `privacy_policy_url` — `https://orbita-app-4ts.pages.dev/privacy/`
+- `support_url` — `https://orbita-app-4ts.pages.dev/support/`
 
 Same three API secrets as TestFlight. The key still needs the **Admin** role.
 

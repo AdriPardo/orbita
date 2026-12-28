@@ -11,9 +11,8 @@ import 'package:orbita/core/ad_config.dart';
 /// Google Play returns a price for them, so a build without products set up
 /// in the stores shows nothing. Remove-ads is listed only while [ads] is on.
 ///
-/// [ads] is also off in a release build until AdConfig has Orbita's real ad
-/// units. The products are not created in the stores yet, so the paid
-/// section stays hidden until they are.
+/// Release builds use ORBITA's AdMob units. The products are not created in
+/// the stores yet, so the paid section stays hidden until they are.
 abstract final class ReleaseFlags {
   static bool get ads => _ads && AdConfig.unitsReady;
 

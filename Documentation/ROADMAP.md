@@ -1,6 +1,6 @@
 # ORBITA — Roadmap
 
-The week estimates in the original brief are orientation, not a schedule. A phase is done when its result is in the project, `flutter analyze` is clean, and the critical tests for that phase pass.
+The current game is one-tap orbit hopping. Phases 1–5 below record the copied foundation; later product work replaced the sorting round with planets, orbits and a rocket. A phase is done when its result is in the project, `flutter analyze` is clean, and the critical tests for that phase pass.
 
 The engine changed after the Unity 6.3 foundation was merged. Later phases keep the same product scope. They are built on Flutter and Flame.
 

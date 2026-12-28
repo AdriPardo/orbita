@@ -67,10 +67,10 @@ describe('scoring', () => {
     assert.deepEqual(judgeReport(honest, 60), { ok: false, reason: 'too_fast' });
   });
 
-  it('refuses scores no sorting could give', () => {
-    const report = { ...honest, score: 140 * 240 + 3 * 5 + 1 };
-    assert.deepEqual(judgeReport(report, 100), { ok: false, reason: 'score_ceiling' });
-  });
+    it('refuses scores no landing could give', () => {
+      const report = { ...honest, score: 140 * 240 + 3 * 5 + 1 };
+      assert.deepEqual(judgeReport(report, 100), { ok: false, reason: 'score_ceiling' });
+    });
 
   it('refuses impossible sort rates and combos', () => {
     assert.equal(
