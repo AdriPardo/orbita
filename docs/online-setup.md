@@ -4,7 +4,9 @@ El juego ya trae el código. Hasta que hagas estos pasos, la pantalla
 «Ligas y ranking» muestra «Los rankings necesitan conexión» y Ajustes no
 ofrece iniciar sesión. Nada se rompe: se sigue jugando igual.
 
-Proyecto: `orbita-75a6f` (el mismo de la analítica).
+Proyecto: créalo en la consola de Firebase (nombre previsto `orbita-game`;
+si la consola añade un sufijo, usa el id que te dé). Hasta que
+`lib/core/firebase_config.dart` tenga las claves, ligas y cuentas siguen ocultas.
 
 ## Qué hay
 
@@ -42,8 +44,8 @@ Proyecto: `orbita-75a6f` (el mismo de la analítica).
    el servidor comprueba que ha pasado de verdad el tiempo que dice la ronda.
    Un token solo vale una vez y caduca en 4 horas.
 2. Comprobaciones de lo que el juego puede producir: puntos máximos por
-   objeto (240), objetos por segundo, combos y perfectos que no superen los
-   objetos clasificados, fecha de la ronda diaria.
+   aterrizaje (240), aterrizajes por segundo, combos y perfectos que no
+   superen los aterrizajes, fecha de la ronda diaria.
 3. Límites: 2 s entre rondas y 600 rondas al día por jugador.
 4. App Check usa App Attest en iOS (con DeviceCheck de reserva) y Play
    Integrity en Android. La exigencia sigue apagada hasta que las métricas
@@ -76,35 +78,34 @@ jugadores entra en la capa gratuita, pero pon una alerta:
 
 ## 3. Authentication
 
-Hecho en Firebase (`orbita-75a6f`):
+Pendiente, en el proyecto de Firebase de ORBITA:
 
-- Anónimo, Google y Apple están habilitados.
-- Las huellas SHA de la clave de subida ya están en la app Android.
-- Los IDs de cliente de Google están en `lib/core/firebase_config.dart`. El
-  esquema de URL y `GIDClientID` están en `ios/Runner/Info.plist`. No hace
-  falta commitear `GoogleService-Info.plist`.
+- Activa Anónimo, Google y Apple.
+- Añade las huellas SHA de la clave de subida y de la **clave de firma de
+  Google Play** (Play Console → **Probar y publicar → Integridad de la app →
+  Firma de apps**). Sin las de Play, el inicio de sesión de Google puede
+  fallar en un build de la tienda.
+- Pega los IDs de cliente de Google en `lib/core/firebase_config.dart`. El
+  esquema de URL (`REVERSED_CLIENT_ID`) y `GIDClientID` van en
+  `ios/Runner/Info.plist`. No hace falta commitear `GoogleService-Info.plist`.
 - En iOS, Google solo aparece junto a Apple (norma 4.8 de la App Store).
-
-Pendiente:
-
-- Huellas SHA de la **clave de firma de Google Play** (Play Console →
-  **Probar y publicar → Integridad de la app → Firma de apps**), no las de
-  la clave de subida. Sin ellas, Google en un build de Play puede fallar.
 
 ## 4. Sign in with Apple
 
-Hecho en las dos plataformas.
+El código ya está. Falta configurarlo en las cuentas.
 
 - iOS: el target Runner lleva `com.apple.developer.applesignin` = `Default`.
   El inicio de sesión nativo pide el token de Apple con un nonce y se lo
   entrega a Firebase como `OAuthProvider('apple.com').credential` con
-  `idToken` y `rawNonce`. El proveedor de Firebase usa el Services ID
-  `com.orbitaapp.game.signin` y acepta ese token porque incluye el bundle id
-  `com.orbitaapp.game`.
-- Android: el mismo Services ID, el equipo `2Q5F3SY9XM` y la clave ya están
-  en el proveedor de Firebase. La app no usa el flujo nativo de Apple. Llama
-  a `linkWithProvider` / `signInWithProvider` con `AppleAuthProvider`, y
-  Firebase abre su página web. `appleSignInAndroidReady` es `true`.
+  `idToken` y `rawNonce`. El proveedor de Firebase debe usar el Services ID
+  `com.orbitaapp.game.signin` y aceptar ese token porque incluye el bundle id
+  `com.orbitaapp.game`. Cuando esté listo, pon `appleSignInReady = true` en
+  `lib/core/firebase_config.dart`.
+- Android: el mismo Services ID, el equipo `2Q5F3SY9XM` y la clave de Apple
+  van en el proveedor de Firebase. La app no usa el flujo nativo de Apple.
+  Llama a `linkWithProvider` / `signInWithProvider` con `AppleAuthProvider`,
+  y Firebase abre su página web. Cuando esté listo, pon
+  `appleSignInAndroidReady = true`.
 - El lane de TestFlight activa la capability en el App ID si falta. Si el
   perfil `ORBITA App Store` está invalidado o no trae el entitlement, lo
   regenera con el certificado de distribución que ya existe. No crea ni
@@ -144,7 +145,7 @@ Desde un ordenador con Node 22:
 cd backend
 npm --prefix functions ci
 npx firebase-tools login
-npx firebase-tools deploy --only functions,firestore --project orbita-75a6f
+npx firebase-tools deploy --only functions,firestore --project orbita-game
 ```
 
 La primera vez tarda unos minutos y puede pedir que actives APIs (Cloud

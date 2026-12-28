@@ -24,12 +24,12 @@ export interface RunReport {
 
 export const LIMITS = {
   /**
-   * Most points one sort can give: (10 base + 5 perfect) x2 wild x4 combo
-   * x2 fever.
+   * Most points one landing can give: (10 base + 5 perfect) x4 combo
+   * x2 hyperspace.
    */
   maxPointsPerSort: 240,
   dodgePoints: 5,
-  /** Sorts per playing second, with four fast belts and some slack. */
+  /** Landings per playing second, with rising speed and some slack. */
   maxSortsPerSecond: 8,
   /** A round longer than this is not believed. */
   maxDurationSeconds: 3 * 60 * 60,
