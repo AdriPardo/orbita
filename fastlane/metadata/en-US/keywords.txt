@@ -1,1 +1,1 @@
-puzzle,casual,color,sorting,reflex,offline,arcade,bins,conveyor,tap,free
+space,planet,rocket,jump,hop,reflex,arcade,casual,one tap,orbit,league

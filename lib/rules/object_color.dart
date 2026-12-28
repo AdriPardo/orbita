@@ -1,15 +1,12 @@
-/// Colors a round can sort.
-///
-/// Declaration order is the left-to-right order of the containers. A round
-/// starts with the first three and unlocks the rest through its difficulty
-/// schedule, so a new color always adds a container on the right.
+/// Planet colors. Purely a look and a mission target: any planet can be
+/// landed on. Each color also carries a symbol in the art.
 enum ObjectColor { red, blue, yellow, green, purple }
 
-/// What an object asks of the player, on top of its color.
+/// Things that join a round one at a time as the player gets further.
 ///
-/// - [normal]: tap the container of its color.
-/// - [wild]: any container is correct and scores double.
-/// - [bomb]: do not tap. Letting it leave the belt is the correct play.
-/// - [chameleon]: switches to another color halfway down the belt.
-/// - [coin]: a normal object that also drops one coin when sorted.
-enum ObjectKind { normal, wild, bomb, chameleon, coin }
+/// * [coin]: some planets carry a gold moon. Landing there pays a coin.
+/// * [meteor]: meteors cross the sky. Touching one costs a life.
+/// * [drifting]: some planets slide from side to side.
+/// * [unstable]: red giants that collapse if you orbit them too long.
+/// * [tight]: small planets with tight, fast orbits.
+enum Novelty { coin, meteor, drifting, unstable, tight }

@@ -4,4 +4,4 @@
 enum RoundEvent { none, correct, wrong, miss, gameOver, dodged, bomb }
 
 /// Something new the difficulty schedule just added to the round.
-enum RoundUnlock { none, color, lane, wave, kind, swap }
+enum RoundUnlock { none, kind }

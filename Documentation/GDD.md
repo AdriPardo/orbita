@@ -1,114 +1,67 @@
 # ORBITA — Game Design Document
 
-**Status:** Phases 2, 3, and 4 are in this build, plus the offline seams of phase 5. A round scores with combo multipliers, spends a life on a wrong color or a missed object, raises belt speed and tightens the spawn gap on a data schedule, pauses, and keeps a personal best. Coins, challenges, a daily reward, and cosmetics persist in a local JSON file. Analytics, ad policy, and the store catalog are interfaces and data. No ad SDK, purchase SDK, or Firebase is installed. iOS TestFlight upload is the GitHub Action in `docs/ios-release.md`. Google Play upload is still manual.
-**Tagline:** A simple game. One more round.
+**Status:** Complete first release. One-tap orbit hopping with endless rising speed, novelties that arrive one at a time, levels, missions, streaks, achievements, a coin shop, AdMob ads, real-money purchases, push reminders, and Firebase leaderboards and weekly leagues (hidden until Firebase keys are set). Built from the Tangle codebase, keeping its decisions, with its own mechanic.
+**Tagline:** One tap. One more orbit.
 **Platforms:** iOS and Android, portrait, one-handed touch.
-**Engine:** Flutter for screens, navigation, and the platform shell. Flame for the playfield. Offline. No backend.
-**Session shape:** Short rounds. Easy to learn, harder to keep a streak.
+**Engine:** Flutter for screens, Flame for the playfield. Rules are pure Dart in `lib/rules`.
+**Session shape:** Short rounds. Easy to learn, hard to stop.
 
 ## 1. Fantasy
 
-Colored objects travel along a conveyor. Three containers sit at the bottom of the screen, each tied to a color. The player taps the container that matches the object that must be sorted.
-
-The toy is immediate: red object, red container. Pressure comes from speed, from the streak, and from having only three lives.
+A small rocket hops up through space from planet to planet. Each jump is a leap of faith: leave too early or too late and the rocket drifts into the void.
 
 ## 2. Audience
 
-General casual players. No prior knowledge, no multiplayer, no long tutorial. The first round teaches the verb. Later rounds demand attention.
+Casual mobile players who like one-tap timing games and beating their own score or a friend's.
 
 ## 3. Core loop
 
-1. An object appears on the conveyor.
-2. It moves toward the decision point.
-3. The player taps one container.
-4. A correct tap scores and extends the combo.
-5. A wrong tap, or a missed object, costs a life and clears the combo.
-6. At zero lives the round ends and the result is shown.
-7. The player can start another round immediately.
-
-The game must stay playable with no network connection. A round never calls a backend.
+1. The rocket circles the planet it sits on.
+2. The player taps. The rocket leaves on the tangent, in a straight line.
+3. If the line enters the orbit of another planet, the rocket is captured and circles it (direction from the angle of arrival). If not, it is lost: one life, a short grace shield, and it respawns on the planet it left.
+4. The camera only moves up. A planet that falls below the view is gone.
+5. Repeat until no lives are left. Results, rewards, one more round.
 
 ## 4. Controls
 
-- One tap selects one container.
-- No gestures.
-- Input is acknowledged on the frame it arrives.
-- Accidental repeated taps must not fire the action more than once. Phase 1 classifies on pointer down and ignores a second down from that same pointer until it is released. The next press is not delayed by feedback. Menu and game-over actions are Flutter buttons. Each press runs once.
+One tap anywhere on the screen jumps. Pause is the only button during play. While a new-hazard splash shows, the sky freezes and taps are ignored.
 
 ## 5. Scoring
 
-Initial values, all data-driven later (not hard-coded in controllers):
-
-| Action | Points |
-|---|---:|
-| Correct sort | +10 |
-| Combo of 5 | score multiplier x2 |
-| Combo of 10 | score multiplier x3 |
-| Combo of 20 | score multiplier x4 |
-
-Score math lives on `Round` and `ComboTable`. Extra milestones are added on `RoundConfig`. They do not need a new rule class. A correct sort awards `pointsPerCorrect` (10) times the multiplier for the combo after that sort, so the fifth correct in a row is already x2.
+- A landing scores 10 points times the combo multiplier.
+- A **perfect** landing (the flight line passes within 40% of the orbit radius from the planet's center) adds 5 base points.
+- A meteor that passes close and leaves without a hit counts as dodged: +5 points.
+- A gold moon on a planet gives a coin when the rocket lands there.
 
 ## 6. Lives and combos
 
-When an object reaches the end and costs a life, any other object that escapes in the next 1.2 seconds clears the combo but costs no life (`RoundConfig.missGraceSeconds`), so a wave across several belts cannot end the round in one blink. Wrong taps always cost a life. The results screen says how the lives were lost (objects that reached the end, wrong containers, bombs tapped).
-
-- The player starts with 3 lives.
-- Each mistake spends one life. A wrong color and an object that reaches the end unsorted are both mistakes. Either one resets the combo to 0.
-- Consecutive correct sorts raise the combo.
-- Combo steps produce visible, audible feedback and apply the multiplier.
-- Feedback never delays the next input.
+3 lives. A miss, a meteor hit, or staying on an unstable star until it collapses costs a life and resets the combo. Each landing raises the combo; every 15 landings in a row starts **hyperspace** for 6 s (points ×2).
 
 ## 7. Difficulty
 
-Difficulty rises during an endless round in two ways.
+**Speed never stops rising.** The rocket speed is 0.5 screen widths per second times 1 + 0.006 × seconds of difficulty clock, with no ceiling (`RoundConfig.speedGrowth`). The gap between planets grows slowly too (up to ×1.3).
 
-**Speed never stops rising**, like an endless runner or a tiles game. The belt speed is the opening 0.28 belt lengths per second times 1 + 0.005 × seconds of difficulty clock: ×1.5 after 100 s, ×2 after 200 s, ×3 after 400 s, with no ceiling (`RoundConfig.speedGrowth`). The spawn gap shrinks the same way from 1.4 s (`gapGrowth` 0.004, never below 0.4 s).
+**One new thing at a time.** Novelties unlock by landings, at least 12 s apart (`RoundConfig.noveltyGap`):
 
-**Something new arrives every 10 to 25 seconds.** `RoundConfig.difficultySteps` lists a time and the one thing that changes then: active colors, belts, how many objects may arrive together, or a special object.
+| Landings | Novelty |
+| --- | --- |
+| 6 | Gold moons (coins) |
+| 20 | Meteors crossing the screen |
+| 38 | Drifting planets |
+| 60 | Unstable stars that collapse after a few seconds |
+| 90 | Tight orbits |
 
-| Time | What changes |
-|---:|---|
-| 22 s | Wild objects |
-| 35 s | Fourth color (green) and its container |
-| 45 s | A second belt |
-| 60 s | Objects can arrive two at a time, on different belts |
-| 78 s | Bombs |
-| 100 s | Fifth color (purple) |
-| 110 s | A third belt |
-| 130 s | Coin objects |
-| 150 s | Chameleons |
-| 165 s | Up to three at a time |
-| 180 s | A fourth belt |
-| 250 s | Up to four at a time |
-
-Belts run at ×1, ×1.25, ×1.1 and ×1.35 of the belt speed, left to right. Once waves are on, 40% of spawns put two or more objects on different belts at the same moment.
-
-A new color, a new belt, and a new wave size each show a large centered splash for about two seconds (for example "¡NUEVO COLOR! VERDE" with the color). While the splash is up the belts stop, nothing spawns, and taps are ignored for 2 seconds (`RoundConfig.unlockFreezeSeconds`), so reading it never costs a life. The first extra belt also shows a one-line tip. Special objects show a short banner with one line of rules the first time the player ever meets them (remembered in the save as `seenTips`; "Replay tutorial" in Settings resets them). A new color always adds a container on the right, and the next object uses it. The first-ever round is a guided tutorial: slower, scripted colors, an arrow over the right container for the first four objects, and the whole schedule pushed back 20 seconds.
-
-With several belts, the lead object is the one closest to the end as a fraction of its belt, across all belts. An object on a faster belt can overtake one on a slower belt, so the player has to watch them all.
-
-Difficulty steps are data, so tuning does not require a code change.
+A novelty the player has never seen freezes the sky for 2.2 s with a big splash, then a one-line notice. Later rounds only show the splash. The first round is a tutorial: slower rocket and every novelty pushed back 6 landings.
 
 ### Adaptive difficulty
 
-The steps above are written in seconds of a *difficulty clock*, not of real time (`lib/rules/adaptive_pace.dart`). In endless mode the clock adapts to the player:
+The difficulty clock follows the player's form (`lib/rules/adaptive_pace.dart`, `lib/progression/skill.dart`): clean, perfect play pushes it up to 1.6× real time; a lost life gives a breather and a short slowdown. Strong players start faster and closer to the speed they already handle; two short rounds in a row bring a mercy round. The daily run uses the fixed schedule so scores compare.
 
-- **Within a round.** The clock's pace follows the player's form over the last 12 events. A plain correct sort keeps it steady, late (perfect) sorts and long clean stretches push it up to 1.6× real time, mistakes pull it down to 0.6×. After a mistake the ramp pauses for 5 s (pace 0.35) and the belt eases off: up to 15% slower and 25% more time between objects, fading over 8 s. On the last life the ramp is capped at 0.8× and half of that relief stays.
-- **Between rounds** (`lib/progression/skill.dart`). Each endless round leaves its reach on the difficulty clock. `skillRating` is a moving average of it (30% latest round). A new or weak player starts at pace 0.8–0.9. A strong one starts up to 1.3× and skips up to 20 s of the slow opening, and the belts run faster from the first second (`PaceConfig.startSpeed`: 1× up to a rating of 100, then 1.1× at 150, 1.2× at 200, 1.3× from 260; +5% on a hot streak, up to 1.35×). A player with no rounds yet always starts at normal speed. Two short rounds in a row (below 70% of the rating) make the next one a mercy round: slower, no head start, normal belt speed, capped at 1.3×, longer breathers. Three rounds in a row well past the rating (above 125%) start the next one a little hotter.
-- **Fair.** Points, lives, and the rules never change, only when the schedule arrives and how much the belt eases off after a mistake. The daily run uses the fixed schedule so its scores compare, and it does not move the rating.
+## 8. Extras
 
-In simulation, a slow player survives about 40% longer than on the fixed schedule, and a strong player reaches about 25% further into the schedule in the same time.
-
-## 8. Objects and scoring extras
-
-Every color also carries a symbol (circle, square, triangle, plus, star) on the object and on its container, so the game stays readable without color vision.
-
-- **Wild:** any container is correct and it scores double.
-- **Bomb:** do not tap it. Letting it leave the belt is worth 5 points and keeps the combo. Tapping it costs a life.
-- **Chameleon:** switches to another color at 45% of the belt. A dot shows the color it will become.
-- **Coin:** a normal object that also gives one coin.
-- **Perfect:** a correct sort in the last 32% of the belt (the brighter zone) adds 5 base points before the multiplier.
-- **Fever:** every 15 correct in a row starts 6 seconds of double points. Any mistake ends it.
+- **Slow motion** booster: 6 s at 55% speed.
+- **Second chance:** restores one life once per round (coins or a rewarded ad).
+- Coin planets, dodge points and perfects feed missions, achievements and challenges.
 
 ## 9. Modes
 

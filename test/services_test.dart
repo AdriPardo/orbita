@@ -2,10 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orbita/progression/player_progress.dart';
-import 'package:orbita/rules/difficulty.dart';
-import 'package:orbita/rules/object_color.dart';
 import 'package:orbita/rules/round.dart';
-import 'package:orbita/rules/round_config.dart';
 import 'package:orbita/rules/round_result.dart';
 import 'package:orbita/services/ad_gateway.dart';
 import 'package:orbita/services/ad_policy.dart';
@@ -14,19 +11,12 @@ import 'package:orbita/services/audio.dart';
 import 'package:orbita/services/rewards.dart';
 import 'package:orbita/services/orbita_services.dart';
 
-void main() {
-  const RoundConfig quiet = RoundConfig(
-    beltSpeed: 1,
-    spawnInterval: 30,
-    difficultySteps: <DifficultyStep>[],
-  );
+import 'support/driver.dart';
 
+void main() {
   Round endedRound() {
-    final Round round = Round(config: quiet);
-    for (var i = 0; i < 3; i++) {
-      round.spawn(color: ObjectColor.red, position: 0.2);
-      round.classify(ObjectColor.blue);
-    }
+    final Round round = quietRound();
+    miss(round, 3);
     return round;
   }
 

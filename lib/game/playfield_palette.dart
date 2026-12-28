@@ -8,15 +8,16 @@ import 'package:orbita/rules/object_color.dart';
 /// The five sorting colors are picked to stay apart for common color vision
 /// deficiencies, and each one also carries a symbol.
 abstract final class PlayfieldPalette {
-  static const Color ink = Color(0xFF141B3A);
-  static const Color inkDeep = Color(0xFF0B1028);
+  static const Color ink = Color(0xFF151447);
+  static const Color inkDeep = Color(0xFF04051A);
+  static const Color mint = Color(0xFF35E0A1);
   static const Color cream = Color(0xFFFFF8EC);
   static const Color mist = Color(0xFFB9C2E6);
   static const Color coral = Color(0xFFFF5C7A);
   static const Color gold = Color(0xFFFFC93C);
-  static const Color belt = Color(0xFF232C57);
-  static const Color beltStripe = Color(0xFF2F3A6E);
-  static const Color rail = Color(0xFF3D4A8A);
+  static const Color belt = Color(0xFF1E1B5C);
+  static const Color beltStripe = Color(0xFF3A3590);
+  static const Color rail = Color(0xFF6A4CFF);
 
   static const List<Color> _fills = <Color>[
     Color(0xFFFF4D5E),
@@ -87,7 +88,26 @@ abstract final class PlayfieldPaints {
       Paint()..color = PlayfieldPalette.label(color),
   ];
 
+  static final List<Paint> _bands = <Paint>[
+    for (final ObjectColor color in ObjectColor.values)
+      Paint()..color = PlayfieldPalette.light(color).withValues(alpha: 0.45),
+  ];
+
+  static final List<Paint> _rings = <Paint>[
+    for (final ObjectColor color in ObjectColor.values)
+      Paint()
+        ..color = PlayfieldPalette.light(color)
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round,
+  ];
+
   static Paint fill(ObjectColor color) => _fills[color.index];
+
+  /// Cloud bands and craters on a planet.
+  static Paint band(ObjectColor color) => _bands[color.index];
+
+  /// Planet ring stroke. Callers set the width.
+  static Paint ring(ObjectColor color) => _rings[color.index];
 
   static Paint shade(ObjectColor color) => _shades[color.index];
 

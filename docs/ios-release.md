@@ -8,10 +8,10 @@ The workflow is `.github/workflows/ios-testflight.yml`. It runs on `macos-latest
 |---|---|
 | Bundle id | `com.orbitaapp.game` |
 | Team ID | `2Q5F3SY9XM` |
-| App Store Connect app Apple ID | `6841817894` |
+| App Store Connect app Apple ID | not created yet; found by bundle id |
 | Signing | Manual on CI. One Apple Distribution certificate plus the App Store profile `ORBITA App Store`. The Xcode project stays Automatic for a local Mac |
 
-The marketing version stays the version in `pubspec.yaml` (`1.0.5`). The build number is the greater of the latest TestFlight build plus one and the GitHub Actions run number, so a re-run cannot reuse a build that is already on TestFlight.
+The marketing version stays the version in `pubspec.yaml` (`1.0.0`). The build number is the greater of the latest TestFlight build plus one and the GitHub Actions run number, so a re-run cannot reuse a build that is already on TestFlight.
 
 ## Secrets
 
@@ -44,7 +44,7 @@ Two more secrets, created once. Do not commit either value.
 
 ## Before the first green run
 
-1. In App Store Connect, confirm app `6841817894` uses the bundle id `com.orbitaapp.game`.
+1. In App Store Connect, create the app with the bundle id `com.orbitaapp.game` (the upload finds it by bundle id).
 2. In Certificates, Identifiers & Profiles, the explicit App ID `com.orbitaapp.game` must exist for team `2Q5F3SY9XM`. The first archive creates the distribution profile if the identifier is already there.
 3. App Store Connect → Business → Agreements, Tax, and Banking: the Paid Applications agreement is active. TestFlight refuses uploads without it, including for a free app.
 4. Accept any pending Apple Developer Program license on the account. A pending license makes `xcodebuild` stop.
@@ -179,12 +179,12 @@ Already done in the project:
 - Age rating answers are all “none” (4+)
 - Screenshots and listing copy for es-ES and en-US
 - Automatic signing for team `2Q5F3SY9XM`
-- Bundle id `com.orbitaapp.game`, App Store Connect app `6841817894`
+- Bundle id `com.orbitaapp.game`, App Store Connect app found by bundle id
 
 Still yours:
 
 1. Run **iOS metadata** with the live privacy and support URLs above. The pages are already hosted.
 2. In App Store Connect, set the price to Free and choose the countries. The metadata lane does not send a price or a territory list. Confirm the Paid Applications agreement is active.
 3. When you are ready to submit for review, check the content-rights box (the icon and the tones in this repo are the ones shipped), enter the review contact, paste the notes above, and submit from App Store Connect. Neither workflow submits for you.
-4. Bump `pubspec.yaml` when the version customers see should change (`1.0.5+1` → `1.1.0+1`). The `+` number is not the TestFlight build number; CI replaces the build number. Also set `MARKETING_VERSION` in `ios/fastlane/Fastfile` to the same marketing version.
+4. Bump `pubspec.yaml` when the version customers see should change (`1.0.0+1` → `1.1.0+1`). The `+` number is not the TestFlight build number; CI replaces the build number. Also set `MARKETING_VERSION` in `ios/fastlane/Fastfile` to the same marketing version.
 5. Google Play stays manual.

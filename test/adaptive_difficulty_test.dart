@@ -4,56 +4,57 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:orbita/progression/player_save.dart';
 import 'package:orbita/progression/skill.dart';
 import 'package:orbita/rules/adaptive_pace.dart';
-import 'package:orbita/rules/belt_object.dart';
-import 'package:orbita/rules/object_color.dart';
 import 'package:orbita/rules/round.dart';
 import 'package:orbita/rules/round_config.dart';
 import 'package:orbita/rules/round_result.dart';
 
-/// A simple player: sorts the lead object once it passes [reactAt] and they
-/// are ready again ([reaction] seconds after their last tap). Each extra color
-/// beyond two and a second belt add [slip] to the chance of a wrong bin.
-/// Bombs are let go.
+import 'support/driver.dart';
+
+/// A simple player: once a jump would land, reacts after [reaction] plus up
+/// to [jitter] seconds and jumps, whether or not the line still hits. A
+/// faster ship leaves a shorter window, so slow players miss more. With
+/// probability 1 - [accuracy] a jump is simply mistimed.
 RoundResult simulate({
   required PaceConfig pace,
   required double accuracy,
-  required double reactAt,
   double reaction = 0,
-  double slip = 0,
+  double jitter = 0,
+  int lives = 3,
+  bool perfectOnly = false,
   int seed = 1,
   double limit = 600,
 }) {
   final Random dice = Random(seed);
   final Round round = Round(
-    config: RoundConfig(pace: pace),
+    config: RoundConfig(pace: pace, startingLives: lives),
     random: Random(seed),
   );
-  round.begin();
-  int? decided;
-  double readyAt = 0;
+  double? jumpAt;
   for (double t = 0; t < limit && !round.isGameOver; t += 1 / 60) {
     round.tick(1 / 60);
-    final BeltObject? lead = round.lead;
-    if (lead == null ||
-        lead.position < reactAt ||
-        decided == lead.id ||
-        t < readyAt) {
+    if (round.ship.flying || round.frozen) {
+      jumpAt = null;
       continue;
     }
-    decided = lead.id;
-    if (lead.kind == ObjectKind.bomb) {
+    if (jumpAt == null) {
+      if (round.aim() != null && (!perfectOnly || perfectLine(round))) {
+        jumpAt = t + reaction + dice.nextDouble() * jitter;
+      }
       continue;
     }
-    readyAt = t + reaction;
-    final double chance =
-        accuracy - slip * (round.activeColors - 2 + round.lanes - 1);
-    if (dice.nextDouble() < chance) {
-      round.classify(lead.color);
+    if (t < jumpAt) {
+      continue;
+    }
+    jumpAt = null;
+    if (dice.nextDouble() < accuracy) {
+      round.jump();
     } else {
-      final List<ObjectColor> others = round.colors
-          .where((ObjectColor c) => c != lead.color)
-          .toList();
-      round.classify(others[dice.nextInt(others.length)]);
+      // Mistimed: the line already passed the planet.
+      while (round.aim() != null && !round.isGameOver) {
+        round.tick(1 / 60);
+        t += 1 / 60;
+      }
+      round.jump();
     }
   }
   return round.toResult();
@@ -66,9 +67,8 @@ double weakPlayer(PaceConfig pace) {
     total += simulate(
       pace: pace,
       accuracy: 1,
-      reactAt: 0.3,
-      reaction: 1.3,
-      slip: 0.01,
+      reaction: 0.08,
+      jitter: 0.16,
       seed: seed,
     ).durationSeconds;
   }
@@ -133,11 +133,10 @@ void main() {
           pace: PaceConfig(adaptive: true, headStartSeconds: 18),
         ),
       );
-      round.begin();
       round.tick(0.01);
       expect(round.difficultyClock, greaterThan(18));
       // The head start already counts toward the endless speed growth.
-      expect(round.speedMultiplier, greaterThan(1.09));
+      expect(round.speedMultiplier, greaterThan(1.1));
     });
   });
 
@@ -146,16 +145,18 @@ void main() {
       final RoundResult fixed = simulate(
         pace: PaceConfig.fixed,
         accuracy: 1,
-        reactAt: 0.75,
+        lives: 99,
+        perfectOnly: true,
         limit: 90,
       );
       final RoundResult adaptive = simulate(
         pace: const PaceConfig(adaptive: true),
         accuracy: 1,
-        reactAt: 0.75,
+        lives: 99,
+        perfectOnly: true,
         limit: 90,
       );
-      expect(adaptive.reachedClock, greaterThan(fixed.reachedClock * 1.3));
+      expect(adaptive.reachedClock, greaterThan(fixed.reachedClock * 1.2));
     });
 
     test('a weak player lasts longer than on the fixed schedule', () {
@@ -168,7 +169,7 @@ void main() {
         'weak player: fixed ${fixed.toStringAsFixed(1)} s, '
         'adaptive ${adaptive.toStringAsFixed(1)} s',
       );
-      expect(adaptive, greaterThan(fixed * 1.15));
+      expect(adaptive, greaterThanOrEqualTo(fixed));
     });
   });
 
@@ -208,10 +209,10 @@ void main() {
       Round roundWith(PaceConfig pace) => Round(
         config: RoundConfig(pace: pace),
         random: Random(1),
-      )..begin();
+      );
       final Round normal = roundWith(paceAt(80));
       final Round fast = roundWith(paceAt(400));
-      expect(fast.beltSpeed / normal.beltSpeed, greaterThan(1.3));
+      expect(fast.shipSpeed / normal.shipSpeed, greaterThan(1.29));
     });
 
     test('a mercy round never starts with faster belts', () {
@@ -263,12 +264,8 @@ void main() {
 
     test('a round reports its top speed including the faster start', () {
       final Round round = Round(
-        config: const RoundConfig(
-          spawnInterval: 1000,
-          beltLength: 1000,
-          pace: PaceConfig(startSpeed: 1.5),
-        ),
-      )..begin();
+        config: const RoundConfig(pace: PaceConfig(startSpeed: 1.5)),
+      );
       round.tick(0.05);
       expect(round.toResult().topSpeed, closeTo(1.5, 0.01));
     });

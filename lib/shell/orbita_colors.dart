@@ -1,12 +1,12 @@
 import 'package:flutter/painting.dart';
 
-/// Shell palette: deep night blue, warm cream type, a sunny primary, and the
+/// Shell palette: deep space violet, warm cream type, a sunny primary, and the
 /// five sorting colors for decoration.
 abstract final class OrbitaColors {
-  static const Color ink = Color(0xFF141B3A);
-  static const Color inkDeep = Color(0xFF0B1028);
-  static const Color surface = Color(0xFF222B57);
-  static const Color surfaceHigh = Color(0xFF2E3A72);
+  static const Color ink = Color(0xFF151447);
+  static const Color inkDeep = Color(0xFF04051A);
+  static const Color surface = Color(0xFF1F1D58);
+  static const Color surfaceHigh = Color(0xFF2E2B7A);
   static const Color stroke = Color(0x33FFFFFF);
   static const Color cream = Color(0xFFFFF8EC);
   static const Color mist = Color(0xFFB9C2E6);

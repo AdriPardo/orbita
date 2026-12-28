@@ -2,14 +2,13 @@ import 'package:flame/game.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orbita/game/orbita_playfield.dart';
-import 'package:orbita/rules/object_color.dart';
 import 'package:orbita/services/ad_gateway.dart';
 import 'package:orbita/services/ad_policy.dart';
 import 'package:orbita/services/analytics.dart';
 import 'package:orbita/services/orbita_services.dart';
 import 'package:orbita/shell/orbita_app.dart';
 
-int _pointer = 1000;
+import 'support/driver.dart';
 
 void main() {
   Future<(OrbitaServices, LocalAdGateway, OrbitaPlayfield)> startRound(
@@ -50,15 +49,8 @@ void main() {
   }
 
   Future<void> lose(WidgetTester tester, OrbitaPlayfield game) async {
-    game.round.objects.clear();
-    for (var i = 0; i < 4; i++) {
-      game.round.spawn(color: ObjectColor.blue, position: 0.3);
-      game.pressContainer(_pointer++, ObjectColor.blue);
-    }
-    for (var i = 0; i < 10 && !game.round.isGameOver; i++) {
-      game.round.spawn(color: ObjectColor.red, position: 0.3);
-      game.pressContainer(_pointer++, ObjectColor.blue);
-    }
+    land(game.round, 4);
+    miss(game.round, 10);
     expect(game.round.isGameOver, isTrue);
     game.syncHud();
     await tester.pump();

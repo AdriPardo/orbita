@@ -6,7 +6,7 @@ import 'package:orbita/progression/cosmetics.dart';
 /// How an object is drawn. The hit rules do not read this.
 enum ObjectShape { rounded, circle, diamond, hexagon, star }
 
-/// Extra marks on the belt. The conveyor motion itself stays.
+/// Extra marks on the orbit lane. The drift itself stays.
 enum BackgroundMotif { plain, stripes, dots }
 
 /// Container decoration. The frame size stays the layout's frame.
@@ -267,14 +267,32 @@ Presentation resolvePresentation({
 /// Paints built once per presentation so the frame loop does not allocate them.
 class PlayfieldStyle {
   PlayfieldStyle(this.presentation)
-    : belt = Paint()..color = presentation.belt,
-      stripe = Paint()..color = presentation.beltStripe,
-      rail = Paint()..color = presentation.rail,
+    : belt = Paint()..color = presentation.belt.withValues(alpha: 0.72),
+      stripe = Paint()
+        ..color = Color.lerp(
+          presentation.beltStripe,
+          const Color(0xFFFFFFFF),
+          0.35,
+        )!.withValues(alpha: 0.75),
+      rail = Paint()..color = presentation.rail.withValues(alpha: 0.22),
+      edge = Paint()
+        ..color = presentation.rail.withValues(alpha: 0.85)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
       motif = Paint()..color = presentation.motif;
 
   final Presentation presentation;
+
+  /// Translucent lane body, so the starfield shows through.
   final Paint belt;
+
+  /// Stardust dots that drift toward the portals.
   final Paint stripe;
+
+  /// Soft glow around the lane.
   final Paint rail;
+
+  /// Thin neon edge of the lane.
+  final Paint edge;
   final Paint motif;
 }

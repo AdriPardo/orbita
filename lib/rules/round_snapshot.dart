@@ -19,14 +19,10 @@ class RoundSnapshot {
     this.slowMotion = false,
     this.difficultyStep = 0,
     this.fever = false,
-    this.activeColors = 3,
-    this.lanes = 1,
     this.unlockSerial = 0,
     this.lastUnlock = RoundUnlock.none,
     this.lastUnlockedKind,
     this.nextMilestone,
-    this.swapSerial = 0,
-    this.swapWarningSerial = 0,
     this.lastUnlockKey,
     this.lastUnlockAnnounced = false,
   });
@@ -49,20 +45,12 @@ class RoundSnapshot {
   final bool slowMotion;
   final int difficultyStep;
   final bool fever;
-  final int activeColors;
-  final int lanes;
   final int unlockSerial;
   final RoundUnlock lastUnlock;
-  final ObjectKind? lastUnlockedKind;
+  final Novelty? lastUnlockedKind;
 
   /// Combo length of the next multiplier step, or null at the top.
   final int? nextMilestone;
-
-  /// Rises each time two containers trade places.
-  final int swapSerial;
-
-  /// Rises each time a swap is announced.
-  final int swapWarningSerial;
 
   /// Name of the latest unlock, such as `color_4`.
   final String? lastUnlockKey;
@@ -88,14 +76,10 @@ class RoundSnapshot {
         other.slowMotion == slowMotion &&
         other.difficultyStep == difficultyStep &&
         other.fever == fever &&
-        other.activeColors == activeColors &&
-        other.lanes == lanes &&
         other.unlockSerial == unlockSerial &&
         other.lastUnlock == lastUnlock &&
         other.lastUnlockedKind == lastUnlockedKind &&
         other.nextMilestone == nextMilestone &&
-        other.swapSerial == swapSerial &&
-        other.swapWarningSerial == swapWarningSerial &&
         other.lastUnlockKey == lastUnlockKey &&
         other.lastUnlockAnnounced == lastUnlockAnnounced;
   }
@@ -117,14 +101,10 @@ class RoundSnapshot {
     slowMotion,
     difficultyStep,
     fever,
-    activeColors,
-    lanes,
     unlockSerial,
     lastUnlock,
     lastUnlockedKind,
     nextMilestone,
-    swapSerial,
-    swapWarningSerial,
     lastUnlockKey,
     lastUnlockAnnounced,
   ]);

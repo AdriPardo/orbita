@@ -162,7 +162,7 @@ Future<T?> showOrbitaDialog<T>(
   return showDialog<T>(
     context: context,
     barrierDismissible: dismissible,
-    barrierColor: const Color(0xB30B1028),
+    barrierColor: const Color(0xB304051A),
     builder: builder,
   );
 }

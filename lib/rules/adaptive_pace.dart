@@ -28,7 +28,7 @@ class PaceConfig {
     this.breatherPace = 0.35,
     this.lastLifeCap = 0.8,
     this.reliefSeconds = 8,
-    this.reliefSpeed = 0.15,
+    this.reliefSpeed = 0.3,
     this.reliefGap = 0.25,
     this.lastLifeRelief = 0.5,
   }) : assert(minPace > 0, 'minPace must be positive'),
